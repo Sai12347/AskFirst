@@ -1,4 +1,4 @@
-import type { SessionState } from "./types";
+import type { CostEstimateResponse, SessionState } from "./types";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 
@@ -64,4 +64,20 @@ export async function uploadSessionData(sessionId: string, file: File): Promise<
     throw new Error(text || `Upload failed (${res.status})`);
   }
   return res.json() as Promise<SessionState>;
+}
+
+export function estimateSessionCost(
+  sessionId: string,
+  payload: {
+    daily_volume: number;
+    avg_input_tokens: number;
+    avg_output_tokens: number;
+    cheap_model?: string;
+    strong_model?: string;
+  }
+) {
+  return request<CostEstimateResponse>(`/api/sessions/${sessionId}/estimate`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }

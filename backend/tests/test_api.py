@@ -171,3 +171,44 @@ def test_data_check_csv_xlsx_pdf_endpoints(client: TestClient) -> None:
     assert res_pdf.status_code == 200
     assert res_pdf.json()["data_profile"]["file_type"] == "pdf"
     assert 1 <= res_pdf.json()["data_profile"]["readiness"]["score"] <= 10
+
+
+def test_monthly_cost_estimate_and_routing(client: TestClient) -> None:
+    create = client.post("/api/sessions", json={"initial_ask": "We want AI for support triage"})
+    assert create.status_code == 201
+    session_id = create.json()["id"]
+
+    # Shorthand avg_tokens payload via POST /sessions/{id}/estimate
+    res = client.post(
+        f"/sessions/{session_id}/estimate",
+        json={"daily_volume": 1000, "avg_tokens": 1500},
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["monthly_requests"] == 30000
+    assert data["avg_input_tokens"] + data["avg_output_tokens"] == 1500
+    assert len(data["models"]) >= 6
+    assert data["routing"]["cheap_share"] == 0.7
+    assert data["routing"]["strong_share"] == 0.3
+    assert data["routing"]["monthly_cost_inr"] > 0
+    assert data["routing"]["savings_vs_strong_pct"] > 50
+
+    # Explicit avg_input_tokens + avg_output_tokens via POST /api/sessions/{id}/estimate
+    res2 = client.post(
+        f"/api/sessions/{session_id}/estimate",
+        json={
+            "daily_volume": 500,
+            "avg_input_tokens": 800,
+            "avg_output_tokens": 300,
+            "cheap_model": "gpt-4o-mini",
+            "strong_model": "gpt-4o",
+        },
+    )
+    assert res2.status_code == 200
+    d2 = res2.json()
+    assert d2["routing"]["cheap_model"] == "GPT-4o mini"
+    assert d2["routing"]["strong_model"] == "GPT-4o"
+
+    # Verify persisted on session
+    fetched = client.get(f"/api/sessions/{session_id}").json()
+    assert fetched["cost_estimate"]["monthly_requests"] == 15000

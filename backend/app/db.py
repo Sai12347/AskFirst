@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from app.schemas import DataProfile, Message, RunCost, ScopingReport, SessionState
+from app.schemas import CostEstimateResponse, DataProfile, Message, RunCost, ScopingReport, SessionState
 
 
 def get_db_path() -> str:
@@ -35,6 +35,7 @@ class SessionStore:
                     questions_asked INTEGER NOT NULL DEFAULT 0,
                     messages_json TEXT NOT NULL,
                     data_profile_json TEXT,
+                    cost_estimate_json TEXT,
                     report_json TEXT,
                     cost_json TEXT NOT NULL,
                     created_at TEXT NOT NULL,
@@ -45,6 +46,8 @@ class SessionStore:
             cols = {r["name"] for r in conn.execute("PRAGMA table_info(sessions)").fetchall()}
             if "data_profile_json" not in cols:
                 conn.execute("ALTER TABLE sessions ADD COLUMN data_profile_json TEXT")
+            if "cost_estimate_json" not in cols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN cost_estimate_json TEXT")
             conn.commit()
 
     def save(self, session: SessionState) -> SessionState:
@@ -54,13 +57,14 @@ class SessionStore:
                 """
                 INSERT INTO sessions (
                     id, initial_ask, status, questions_asked,
-                    messages_json, data_profile_json, report_json, cost_json, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    messages_json, data_profile_json, cost_estimate_json, report_json, cost_json, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     status = excluded.status,
                     questions_asked = excluded.questions_asked,
                     messages_json = excluded.messages_json,
                     data_profile_json = excluded.data_profile_json,
+                    cost_estimate_json = excluded.cost_estimate_json,
                     report_json = excluded.report_json,
                     cost_json = excluded.cost_json,
                     updated_at = excluded.updated_at
@@ -72,6 +76,7 @@ class SessionStore:
                     session.questions_asked,
                     json.dumps([m.model_dump() for m in session.messages]),
                     session.data_profile.model_dump_json() if session.data_profile else None,
+                    session.cost_estimate.model_dump_json() if session.cost_estimate else None,
                     session.report.model_dump_json() if session.report else None,
                     session.run_cost.model_dump_json(),
                     session.created_at,
@@ -109,6 +114,11 @@ class SessionStore:
             if row["data_profile_json"]
             else None
         )
+        cost_estimate = (
+            CostEstimateResponse.model_validate_json(row["cost_estimate_json"])
+            if row["cost_estimate_json"]
+            else None
+        )
         report = ScopingReport.model_validate_json(row["report_json"]) if row["report_json"] else None
         run_cost = RunCost.model_validate_json(row["cost_json"])
         return SessionState(
@@ -118,6 +128,7 @@ class SessionStore:
             questions_asked=row["questions_asked"],
             messages=messages,
             data_profile=data_profile,
+            cost_estimate=cost_estimate,
             report=report,
             run_cost=run_cost,
             created_at=row["created_at"],

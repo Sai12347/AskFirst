@@ -9,12 +9,21 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.analyzer import analyze_discovery
+from app.cost_model import calculate_monthly_estimate
 from app.critic import run_critic_pass
 from app.data_check import profile_uploaded_file
 from app.db import SessionStore
 from app.interviewer import next_interview_turn
 from app.llm import LLMClient
-from app.schemas import AnswerRequest, Message, RunCost, SessionCreateRequest, SessionState
+from app.schemas import (
+    AnswerRequest,
+    CostEstimateRequest,
+    CostEstimateResponse,
+    Message,
+    RunCost,
+    SessionCreateRequest,
+    SessionState,
+)
 
 load_dotenv()
 
@@ -152,6 +161,47 @@ async def _handle_data_upload(session_id: str, file: UploadFile) -> SessionState
 @app.post("/sessions/{session_id}/data", response_model=SessionState)
 async def upload_session_data(session_id: str, file: UploadFile = File(...)) -> SessionState:
     return await _handle_data_upload(session_id, file)
+
+
+@app.post("/api/sessions/{session_id}/estimate", response_model=CostEstimateResponse)
+@app.post("/sessions/{session_id}/estimate", response_model=CostEstimateResponse)
+def estimate_session_cost(session_id: str, payload: CostEstimateRequest) -> CostEstimateResponse:
+    store = get_store()
+    session = store.get(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    if payload.avg_input_tokens is not None and payload.avg_output_tokens is not None:
+        avg_in = payload.avg_input_tokens
+        avg_out = payload.avg_output_tokens
+    elif payload.avg_tokens is not None:
+        avg_in = max(1, int(round(payload.avg_tokens * 0.70)))
+        avg_out = max(1, payload.avg_tokens - avg_in)
+    else:
+        raise HTTPException(
+            status_code=422,
+            detail="Provide either avg_tokens or both avg_input_tokens and avg_output_tokens.",
+        )
+
+    try:
+        estimate = calculate_monthly_estimate(
+            daily_volume=payload.daily_volume,
+            avg_input_tokens=avg_in,
+            avg_output_tokens=avg_out,
+            cheap_model_id=payload.cheap_model,
+            strong_model_id=payload.strong_model,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    session.cost_estimate = estimate
+    if session.report is not None:
+        session.report.estimated_monthly_cost_inr = (
+            f"₹{estimate.routing.monthly_cost_inr:,.2f}/mo (70/30 routing: "
+            f"{estimate.routing.cheap_model} + {estimate.routing.strong_model})"
+        )
+    store.save(session)
+    return estimate
 
 
 @app.post("/api/sessions/{session_id}/answer", response_model=SessionState)

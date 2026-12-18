@@ -57,6 +57,38 @@ export interface DataProfile {
   readiness: DataReadiness;
 }
 
+export interface ModelMonthlyCost {
+  model: string;
+  provider: string;
+  label: string;
+  tier: "cheap" | "strong";
+  input_per_million_usd: number;
+  output_per_million_usd: number;
+  monthly_cost_usd: number;
+  monthly_cost_inr: number;
+}
+
+export interface RoutingMonthlyCost {
+  cheap_model: string;
+  strong_model: string;
+  cheap_share: number;
+  strong_share: number;
+  monthly_cost_usd: number;
+  monthly_cost_inr: number;
+  savings_vs_strong_inr: number;
+  savings_vs_strong_pct: number;
+}
+
+export interface CostEstimateResponse {
+  daily_volume: number;
+  monthly_requests: number;
+  avg_input_tokens: number;
+  avg_output_tokens: number;
+  usd_to_inr: number;
+  models: ModelMonthlyCost[];
+  routing: RoutingMonthlyCost;
+}
+
 export interface CriticReview {
   weakest_assumptions: string[];
   unnecessary_ai: string[];
@@ -91,6 +123,7 @@ export interface SessionState {
   max_questions: number;
   messages: Message[];
   data_profile: DataProfile | null;
+  cost_estimate: CostEstimateResponse | null;
   report: ScopingReport | null;
   run_cost: RunCost;
   created_at: string;

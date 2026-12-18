@@ -1,12 +1,22 @@
-import { useState } from "react";
-import type { DataProfile, Message, ScopingReport } from "../types";
+import { FormEvent, useState } from "react";
+import type { CostEstimateResponse, DataProfile, Message, ScopingReport } from "../types";
 
 interface Props {
+  sessionId: string;
   report: ScopingReport;
   messages: Message[];
   dataProfile: DataProfile | null;
+  costEstimate: CostEstimateResponse | null;
   uploadingData: boolean;
+  estimatingCost: boolean;
   onUploadData: (file: File) => void;
+  onEstimateCost: (payload: {
+    daily_volume: number;
+    avg_input_tokens: number;
+    avg_output_tokens: number;
+    cheap_model: string;
+    strong_model: string;
+  }) => void;
   onReset: () => void;
 }
 
@@ -84,12 +94,22 @@ export function ReportView({
   report,
   messages,
   dataProfile,
+  costEstimate,
   uploadingData,
+  estimatingCost,
   onUploadData,
+  onEstimateCost,
   onReset,
 }: Props) {
+  const [activeTab, setActiveTab] = useState<"overview" | "cost">("overview");
   const [copied, setCopied] = useState(false);
   const [showTranscript, setShowTranscript] = useState(false);
+
+  const [dailyVolume, setDailyVolume] = useState(costEstimate?.daily_volume ?? 1000);
+  const [avgInputTokens, setAvgInputTokens] = useState(costEstimate?.avg_input_tokens ?? 1000);
+  const [avgOutputTokens, setAvgOutputTokens] = useState(costEstimate?.avg_output_tokens ?? 400);
+  const [cheapModel, setCheapModel] = useState("gemini-2.5-flash");
+  const [strongModel, setStrongModel] = useState("claude-3-5-sonnet-latest");
 
   const { critic_review: critic, run_cost: run, data_readiness: readiness } = report;
   const feasTone =
@@ -101,6 +121,17 @@ export function ReportView({
     await navigator.clipboard.writeText(reportToMarkdown(report));
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
+  }
+
+  function handleEstimateSubmit(e: FormEvent) {
+    e.preventDefault();
+    onEstimateCost({
+      daily_volume: Math.max(1, Number(dailyVolume) || 1),
+      avg_input_tokens: Math.max(1, Number(avgInputTokens) || 1),
+      avg_output_tokens: Math.max(1, Number(avgOutputTokens) || 1),
+      cheap_model: cheapModel,
+      strong_model: strongModel,
+    });
   }
 
   return (
@@ -158,7 +189,159 @@ export function ReportView({
         </div>
       )}
 
-      <div className={`critic-banner ${DECISION_CLASS[report.ai_needed.decision]}`}>
+      <div className="report-tabs">
+        <button
+          type="button"
+          className={`tab-btn ${activeTab === "overview" ? "active" : ""}`}
+          onClick={() => setActiveTab("overview")}
+        >
+          Overview
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${activeTab === "cost" ? "active" : ""}`}
+          onClick={() => setActiveTab("cost")}
+        >
+          Cost {costEstimate ? `(₹${Math.round(costEstimate.routing.monthly_cost_inr).toLocaleString("en-IN")}/mo)` : ""}
+        </button>
+      </div>
+
+      {activeTab === "cost" && (
+        <div className="cost-tab">
+          <div className="panel">
+            <h3>Monthly Production Cost Estimator (INR)</h3>
+            <p className="muted">
+              Estimate monthly spend across models and compare a <strong>70% cheap / 30% strong</strong> routing setup.
+            </p>
+            <form className="estimate-form" onSubmit={handleEstimateSubmit}>
+              <label>
+                <span>Daily Volume (req/day)</span>
+                <input
+                  type="number"
+                  min={1}
+                  value={dailyVolume}
+                  onChange={(e) => setDailyVolume(Number(e.target.value))}
+                />
+              </label>
+              <label>
+                <span>Avg Input Tokens</span>
+                <input
+                  type="number"
+                  min={1}
+                  value={avgInputTokens}
+                  onChange={(e) => setAvgInputTokens(Number(e.target.value))}
+                />
+              </label>
+              <label>
+                <span>Avg Output Tokens</span>
+                <input
+                  type="number"
+                  min={1}
+                  value={avgOutputTokens}
+                  onChange={(e) => setAvgOutputTokens(Number(e.target.value))}
+                />
+              </label>
+              <label>
+                <span>70% Cheap Model</span>
+                <select value={cheapModel} onChange={(e) => setCheapModel(e.target.value)}>
+                  <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
+                  <option value="gpt-4o-mini">GPT-4o mini</option>
+                  <option value="claude-3-5-haiku-latest">Claude 3.5 Haiku</option>
+                </select>
+              </label>
+              <label>
+                <span>30% Strong Model</span>
+                <select value={strongModel} onChange={(e) => setStrongModel(e.target.value)}>
+                  <option value="claude-3-5-sonnet-latest">Claude 3.5 Sonnet</option>
+                  <option value="gpt-4o">GPT-4o</option>
+                  <option value="gemini-2.5-pro">Gemini 2.5 Pro</option>
+                </select>
+              </label>
+              <button className="btn primary" type="submit" disabled={estimatingCost}>
+                {estimatingCost ? "Calculating..." : "Calculate Monthly Cost"}
+              </button>
+            </form>
+          </div>
+
+          {costEstimate && (
+            <>
+              <div className="critic-banner verdict-proceed">
+                <div className="critic-top">
+                  <span className="pill">70 / 30 ROUTING SETUP</span>
+                  <strong>
+                    ₹{costEstimate.routing.monthly_cost_inr.toLocaleString("en-IN", { maximumFractionDigits: 2 })} / month
+                  </strong>
+                  <span className="pill sev-low">
+                    Saves {costEstimate.routing.savings_vs_strong_pct}% (₹
+                    {costEstimate.routing.savings_vs_strong_inr.toLocaleString("en-IN", { maximumFractionDigits: 2 })}/mo)
+                  </span>
+                </div>
+                <p className="critic-note">
+                  70% <strong>{costEstimate.routing.cheap_model}</strong> + 30%{" "}
+                  <strong>{costEstimate.routing.strong_model}</strong> across{" "}
+                  {costEstimate.monthly_requests.toLocaleString()} monthly requests ({costEstimate.avg_input_tokens} in /{" "}
+                  {costEstimate.avg_output_tokens} out tokens · ₹{costEstimate.usd_to_inr}/USD).
+                </p>
+              </div>
+
+              <div className="panel">
+                <h3>Model Cost Comparison Table</h3>
+                <div className="table-wrap">
+                  <table className="cost-table">
+                    <thead>
+                      <tr>
+                        <th>Model</th>
+                        <th>Provider</th>
+                        <th>Tier</th>
+                        <th>Input ($/1M)</th>
+                        <th>Output ($/1M)</th>
+                        <th>Monthly (USD)</th>
+                        <th>Monthly (INR)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr className="routing-row">
+                        <td>
+                          <strong>70/30 Routed ({costEstimate.routing.cheap_model} + {costEstimate.routing.strong_model})</strong>
+                        </td>
+                        <td>hybrid</td>
+                        <td>
+                          <span className="pill sev-low">ROUTED</span>
+                        </td>
+                        <td>—</td>
+                        <td>—</td>
+                        <td>${costEstimate.routing.monthly_cost_usd.toFixed(2)}</td>
+                        <td>
+                          <strong>₹{costEstimate.routing.monthly_cost_inr.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</strong>
+                        </td>
+                      </tr>
+                      {costEstimate.models.map((m) => (
+                        <tr key={m.model}>
+                          <td>{m.label}</td>
+                          <td>{m.provider}</td>
+                          <td>
+                            <span className={`pill ${m.tier === "cheap" ? "sev-low" : "sev-medium"}`}>
+                              {m.tier.toUpperCase()}
+                            </span>
+                          </td>
+                          <td>${m.input_per_million_usd.toFixed(2)}</td>
+                          <td>${m.output_per_million_usd.toFixed(2)}</td>
+                          <td>${m.monthly_cost_usd.toFixed(2)}</td>
+                          <td>₹{m.monthly_cost_inr.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {activeTab === "overview" && (
+        <>
+          <div className={`critic-banner ${DECISION_CLASS[report.ai_needed.decision]}`}>
         <div className="critic-top">
           <span className="pill">AI NEEDED: {report.ai_needed.decision.toUpperCase()}</span>
           <strong>Skeptical Critic Pass (Applied to Report Below)</strong>
@@ -357,6 +540,8 @@ export function ReportView({
           </div>
         </div>
       </div>
+        </>
+      )}
     </section>
   );
 }

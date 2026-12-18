@@ -2,8 +2,10 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
   createSession,
   deleteSession,
+  estimateSessionCost,
   generateReportNow,
   getHealth,
+  getSession,
   listSessions,
   submitAnswer,
   uploadSessionData,
@@ -42,6 +44,7 @@ export default function App() {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [uploadingData, setUploadingData] = useState(false);
+  const [estimatingCost, setEstimatingCost] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function refreshHistory() {
@@ -143,6 +146,28 @@ export default function App() {
       setError(err instanceof Error ? err.message : "Failed to profile data sample");
     } finally {
       setUploadingData(false);
+    }
+  }
+
+  async function handleEstimateCost(payload: {
+    daily_volume: number;
+    avg_input_tokens: number;
+    avg_output_tokens: number;
+    cheap_model: string;
+    strong_model: string;
+  }) {
+    if (!session || estimatingCost) return;
+    setEstimatingCost(true);
+    setError(null);
+    try {
+      await estimateSessionCost(session.id, payload);
+      const refreshed = await getSession(session.id);
+      setSession(refreshed);
+      await refreshHistory();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to calculate monthly cost");
+    } finally {
+      setEstimatingCost(false);
     }
   }
 
@@ -363,11 +388,15 @@ export default function App() {
 
           {session && session.report && (
             <ReportView
+              sessionId={session.id}
               report={session.report}
               messages={session.messages}
               dataProfile={session.data_profile}
+              costEstimate={session.cost_estimate}
               uploadingData={uploadingData}
+              estimatingCost={estimatingCost}
               onUploadData={handleUploadData}
+              onEstimateCost={handleEstimateCost}
               onReset={() => {
                 setSession(null);
                 setInput("");

@@ -153,6 +153,47 @@ class AnswerRequest(BaseModel):
     answer: str = Field(..., min_length=1, max_length=3000)
 
 
+class CostEstimateRequest(BaseModel):
+    daily_volume: int = Field(..., ge=1, le=100_000_000)
+    avg_tokens: Optional[int] = Field(default=None, ge=10, le=1_000_000)
+    avg_input_tokens: Optional[int] = Field(default=None, ge=1, le=1_000_000)
+    avg_output_tokens: Optional[int] = Field(default=None, ge=1, le=1_000_000)
+    cheap_model: Optional[str] = None
+    strong_model: Optional[str] = None
+
+
+class ModelMonthlyCost(BaseModel):
+    model: str
+    provider: str
+    label: str
+    tier: Literal["cheap", "strong"]
+    input_per_million_usd: float
+    output_per_million_usd: float
+    monthly_cost_usd: float
+    monthly_cost_inr: float
+
+
+class RoutingMonthlyCost(BaseModel):
+    cheap_model: str
+    strong_model: str
+    cheap_share: float = 0.70
+    strong_share: float = 0.30
+    monthly_cost_usd: float
+    monthly_cost_inr: float
+    savings_vs_strong_inr: float
+    savings_vs_strong_pct: float
+
+
+class CostEstimateResponse(BaseModel):
+    daily_volume: int
+    monthly_requests: int
+    avg_input_tokens: int
+    avg_output_tokens: int
+    usd_to_inr: float
+    models: list[ModelMonthlyCost]
+    routing: RoutingMonthlyCost
+
+
 class SessionState(BaseModel):
     id: str
     initial_ask: str
@@ -162,6 +203,7 @@ class SessionState(BaseModel):
     max_questions: int = 8
     messages: list[Message]
     data_profile: Optional[DataProfile] = None
+    cost_estimate: Optional[CostEstimateResponse] = None
     report: Optional[ScopingReport] = None
     run_cost: RunCost
     created_at: str

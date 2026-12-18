@@ -101,6 +101,46 @@ body {
 }
 .profile-strip span { display: block; font-size: .7rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
 .profile-strip strong { font-size: .88rem; }
+
+.report-tabs { display: flex; gap: .5rem; margin-bottom: 1.15rem; border-bottom: 1px solid var(--border); padding-bottom: .65rem; }
+.tab-btn {
+  background: var(--panel);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: .5rem 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tab-btn.active { background: var(--accent); color: var(--accent-dark); border-color: var(--accent); }
+
+.cost-tab { display: grid; gap: 1rem; }
+.estimate-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: .85rem;
+  align-items: end;
+  margin-top: 1rem;
+}
+.estimate-form label { display: flex; flex-direction: column; gap: .35rem; font-size: .78rem; color: var(--muted); }
+.estimate-form input, .estimate-form select {
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: .65rem .75rem;
+  font-size: .9rem;
+}
+.table-wrap { overflow-x: auto; margin-top: .5rem; }
+.cost-table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+.cost-table th, .cost-table td {
+  text-align: left;
+  padding: .7rem .75rem;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.cost-table th { color: var(--muted); font-size: .74rem; text-transform: uppercase; letter-spacing: .06em; }
+.cost-table tr.routing-row { background: rgba(52, 211, 153, .08); }
 .topbar {
   display: flex;
   justify-content: space-between;
