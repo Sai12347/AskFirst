@@ -5,9 +5,9 @@
 > A client types a vague ask (*"we want AI for customer service"*). **AskFirst** interviews them one sharp question at a time in **English, Hindi, or Telugu**, turns only stated facts into a Pydantic-validated scoping report, red-teams it with a skeptical **Critic pass** (*"is AI even needed here?"*), profiles real **CSV / XLSX / PDF** data samples for quality & PII, estimates **monthly INR production costs** (including 70/30 model routing), and writes a **<250-word plain-English Client Brief** shareable via a read-only link.
 
 ### Live Links
-- **Live Demo (Render):** [https://askfirst.onrender.com](https://askfirst.onrender.com) *(free tier may take ~30–50s to wake on first visit)*
-- **Live Evals Dashboard:** [https://askfirst.onrender.com/evals](https://askfirst.onrender.com/evals)
-- **API Health Check:** [https://askfirst.onrender.com/api/health](https://askfirst.onrender.com/api/health)
+- **Live Demo (Render):** [https://askfirst-yqiz.onrender.com](https://askfirst-yqiz.onrender.com) *(free tier may take ~30–50s to wake on first visit)*
+- **Live Evals Dashboard:** [https://askfirst-yqiz.onrender.com/evals](https://askfirst-yqiz.onrender.com/evals)
+- **API Health Check:** [https://askfirst-yqiz.onrender.com/api/health](https://askfirst-yqiz.onrender.com/api/health)
 - **GitHub Repository:** [https://github.com/Sai12347/AskFirst](https://github.com/Sai12347/AskFirst)
 
 ---
