@@ -102,3 +102,72 @@ def test_eval_harness_passes_threshold(monkeypatch: pytest.MonkeyPatch) -> None:
     assert len(results) == 5
     avg = sum(r["overall_score"] for r in results) / len(results)
     assert avg >= 4.0
+
+
+def test_data_check_csv_xlsx_pdf_endpoints(client: TestClient) -> None:
+    import io
+    from openpyxl import Workbook
+    from pypdf import PdfWriter
+
+    create = client.post("/api/sessions", json={"initial_ask": "We want AI for support triage"})
+    assert create.status_code == 201
+    session_id = create.json()["id"]
+
+    # 1. CSV upload via POST /sessions/{id}/data (with duplicates, missing cells, email, phone, Aadhaar)
+    csv_bytes = (
+        "customer,email,phone,id_doc,ticket\n"
+        "Asha,asha@example.com,+91 9876543210,2345 6789 0123,Refund delayed\n"
+        "Asha,asha@example.com,+91 9876543210,2345 6789 0123,Refund delayed\n"
+        "Ravi,,9123456789,,Login broken\n"
+    ).encode("utf-8")
+    res_csv = client.post(
+        f"/sessions/{session_id}/data",
+        files={"file": ("tickets.csv", csv_bytes, "text/csv")},
+    )
+    assert res_csv.status_code == 200
+    profile = res_csv.json()["data_profile"]
+    assert profile["file_type"] == "csv"
+    assert profile["row_count"] == 3
+    assert profile["missing_value_rate"] > 0
+    assert profile["duplicate_rate"] > 0
+    assert profile["pii_detected"]["emails"] == 2
+    assert profile["pii_detected"]["phones"] == 3
+    assert profile["pii_detected"]["aadhaar_like"] == 2
+    assert 1 <= profile["readiness"]["score"] <= 10
+    assert len(profile["readiness"]["issues"]) >= 2
+    assert len(profile["readiness"]["fixes"]) >= 2
+
+    # Generate report and confirm data_readiness flows into the Pydantic report
+    gen = client.post(f"/api/sessions/{session_id}/generate")
+    assert gen.status_code == 200
+    assert gen.json()["report"]["data_readiness"]["score"] == profile["readiness"]["score"]
+
+    # 2. XLSX upload via POST /api/sessions/{id}/data
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["name", "email", "notes"])
+    ws.append(["Kiran", "kiran@corp.in", "Order status"])
+    ws.append(["Meera", None, "Address change"])
+    xlsx_buf = io.BytesIO()
+    wb.save(xlsx_buf)
+    res_xlsx = client.post(
+        f"/api/sessions/{session_id}/data",
+        files={"file": ("sample.xlsx", xlsx_buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
+    assert res_xlsx.status_code == 200
+    assert res_xlsx.json()["data_profile"]["file_type"] == "xlsx"
+    assert res_xlsx.json()["data_profile"]["row_count"] == 2
+    assert res_xlsx.json()["data_profile"]["pii_detected"]["emails"] == 1
+
+    # 3. PDF upload
+    writer = PdfWriter()
+    writer.add_blank_page(width=300, height=300)
+    pdf_buf = io.BytesIO()
+    writer.write(pdf_buf)
+    res_pdf = client.post(
+        f"/sessions/{session_id}/data",
+        files={"file": ("sample.pdf", pdf_buf.getvalue(), "application/pdf")},
+    )
+    assert res_pdf.status_code == 200
+    assert res_pdf.json()["data_profile"]["file_type"] == "pdf"
+    assert 1 <= res_pdf.json()["data_profile"]["readiness"]["score"] <= 10

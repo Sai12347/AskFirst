@@ -51,3 +51,17 @@ export function generateReportNow(sessionId: string) {
     method: "POST",
   });
 }
+
+export async function uploadSessionData(sessionId: string, file: File): Promise<SessionState> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`${API_BASE}/api/sessions/${sessionId}/data`, {
+    method: "POST",
+    body: form,
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(text || `Upload failed (${res.status})`);
+  }
+  return res.json() as Promise<SessionState>;
+}

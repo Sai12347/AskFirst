@@ -6,6 +6,7 @@ import {
   getHealth,
   listSessions,
   submitAnswer,
+  uploadSessionData,
 } from "./api";
 import { ReportView } from "./components/ReportView";
 import type { SessionState } from "./types";
@@ -40,6 +41,7 @@ export default function App() {
   const [session, setSession] = useState<SessionState | null>(null);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [uploadingData, setUploadingData] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function refreshHistory() {
@@ -126,6 +128,21 @@ export default function App() {
       await refreshHistory();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to delete session");
+    }
+  }
+
+  async function handleUploadData(file: File) {
+    if (!session || uploadingData) return;
+    setUploadingData(true);
+    setError(null);
+    try {
+      const updated = await uploadSessionData(session.id, file);
+      setSession(updated);
+      await refreshHistory();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to profile data sample");
+    } finally {
+      setUploadingData(false);
     }
   }
 
@@ -289,11 +306,31 @@ export default function App() {
                   </span>
                   <h3>{session.initial_ask}</h3>
                 </div>
-                {session.questions_asked >= 3 && (
-                  <button className="btn secondary" onClick={handleGenerateEarly} disabled={loading}>
-                    {loading ? "Analyzing..." : "Generate Report Now"}
-                  </button>
-                )}
+                <div className="report-actions">
+                  <label className="btn secondary compact-btn upload-label">
+                    {uploadingData
+                      ? "Profiling..."
+                      : session.data_profile
+                        ? `Sample: ${session.data_profile.filename} (${session.data_profile.readiness.score}/10)`
+                        : "Upload Data Sample"}
+                    <input
+                      type="file"
+                      accept=".csv,.xlsx,.pdf"
+                      hidden
+                      disabled={uploadingData}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) handleUploadData(f);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                  {session.questions_asked >= 3 && (
+                    <button className="btn secondary compact-btn" onClick={handleGenerateEarly} disabled={loading}>
+                      {loading ? "Analyzing..." : "Generate Report Now"}
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="transcript">
@@ -328,6 +365,9 @@ export default function App() {
             <ReportView
               report={session.report}
               messages={session.messages}
+              dataProfile={session.data_profile}
+              uploadingData={uploadingData}
+              onUploadData={handleUploadData}
               onReset={() => {
                 setSession(null);
                 setInput("");

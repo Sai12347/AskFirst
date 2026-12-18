@@ -1,9 +1,12 @@
 import { useState } from "react";
-import type { Message, ScopingReport } from "../types";
+import type { DataProfile, Message, ScopingReport } from "../types";
 
 interface Props {
   report: ScopingReport;
   messages: Message[];
+  dataProfile: DataProfile | null;
+  uploadingData: boolean;
+  onUploadData: (file: File) => void;
   onReset: () => void;
 }
 
@@ -40,6 +43,12 @@ function reportToMarkdown(report: ScopingReport): string {
     `### Cheaper Non-AI Alternative`,
     report.critic_review.cheaper_non_ai_alternative,
     ``,
+    `## Data Readiness (${report.data_readiness.score}/10)`,
+    `### Issues`,
+    ...report.data_readiness.issues.map((i) => `- ${i}`),
+    `### Fixes`,
+    ...report.data_readiness.fixes.map((f) => `- ${f}`),
+    ``,
     `## Data Available`,
     ...report.data_available.map((d) => `- ${d}`),
     ``,
@@ -71,13 +80,22 @@ function downloadFile(filename: string, content: string, mime: string) {
   URL.revokeObjectURL(url);
 }
 
-export function ReportView({ report, messages, onReset }: Props) {
+export function ReportView({
+  report,
+  messages,
+  dataProfile,
+  uploadingData,
+  onUploadData,
+  onReset,
+}: Props) {
   const [copied, setCopied] = useState(false);
   const [showTranscript, setShowTranscript] = useState(false);
 
-  const { critic_review: critic, run_cost: run } = report;
+  const { critic_review: critic, run_cost: run, data_readiness: readiness } = report;
   const feasTone =
     report.feasibility_score.score >= 7 ? "low" : report.feasibility_score.score >= 4 ? "medium" : "high";
+  const readinessTone =
+    readiness.score >= 7 ? "low" : readiness.score >= 4 ? "medium" : "high";
 
   async function handleCopyMd() {
     await navigator.clipboard.writeText(reportToMarkdown(report));
@@ -209,6 +227,77 @@ export function ReportView({ report, messages, onReset }: Props) {
               <li key={i}>{d}</li>
             ))}
           </ul>
+        </div>
+
+        <div className="panel full">
+          <div className="panel-row">
+            <h3>Data Readiness</h3>
+            <div className="readiness-actions">
+              <label className="btn secondary compact-btn upload-label">
+                {uploadingData ? "Profiling..." : dataProfile ? "Re-upload Sample" : "Upload CSV / XLSX / PDF"}
+                <input
+                  type="file"
+                  accept=".csv,.xlsx,.pdf"
+                  hidden
+                  disabled={uploadingData}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) onUploadData(f);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+              <span className={`pill sev-${readinessTone}`}>
+                Readiness: {readiness.score}/10
+              </span>
+            </div>
+          </div>
+
+          {dataProfile && (
+            <div className="profile-strip">
+              <div>
+                <span>Sample File</span>
+                <strong>{dataProfile.filename} ({dataProfile.file_type.toUpperCase()})</strong>
+              </div>
+              <div>
+                <span>Rows</span>
+                <strong>{dataProfile.row_count.toLocaleString()}</strong>
+              </div>
+              <div>
+                <span>Missing Rate</span>
+                <strong>{(dataProfile.missing_value_rate * 100).toFixed(1)}%</strong>
+              </div>
+              <div>
+                <span>Duplicate Rate</span>
+                <strong>{(dataProfile.duplicate_rate * 100).toFixed(1)}%</strong>
+              </div>
+              <div>
+                <span>PII Detected</span>
+                <strong>
+                  {dataProfile.pii_detected.emails} email · {dataProfile.pii_detected.phones} phone · {dataProfile.pii_detected.aadhaar_like} Aadhaar
+                </strong>
+              </div>
+            </div>
+          )}
+
+          <div className="critic-grid">
+            <div>
+              <h4>Issues</h4>
+              <ul>
+                {readiness.issues.map((iss, i) => (
+                  <li key={i}>{iss}</li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <h4>Recommended Fixes</h4>
+              <ul>
+                {readiness.fixes.map((fix, i) => (
+                  <li key={i}>{fix}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
         </div>
 
         <div className="panel full">

@@ -69,8 +69,10 @@ def run_critic_pass(
         unnecessary_ai=result.unnecessary_ai,
         cheaper_non_ai_alternative=result.cheaper_non_ai_alternative,
     )
+    corrected = result.corrected_report.model_dump()
+    corrected["data_readiness"] = draft.data_readiness.model_dump()
     return ScopingReport(
-        **result.corrected_report.model_dump(),
+        **corrected,
         critic_review=review,
         run_cost=run_cost,
     )

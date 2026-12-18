@@ -87,6 +87,20 @@ body {
 .history-time { display: block; margin-top: .3rem; font-size: .7rem; color: var(--muted); }
 .transcript-drawer { margin-bottom: 1.25rem; }
 .transcript.compact { max-height: 36vh; margin: .5rem 0 0; }
+.readiness-actions { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.upload-label { display: inline-flex; align-items: center; cursor: pointer; }
+.profile-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: .75rem;
+  padding: .85rem 1rem;
+  margin: .75rem 0 1rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.profile-strip span { display: block; font-size: .7rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.profile-strip strong { font-size: .88rem; }
 .topbar {
   display: flex;
   justify-content: space-between;

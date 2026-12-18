@@ -2,8 +2,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from typing import Optional
+
 from app.llm import LLMClient
-from app.schemas import Message, RunCost, ScopingReportDraft
+from app.schemas import DataProfile, Message, RunCost, ScopingReportDraft
 
 PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / "analyzer.md"
 
@@ -87,13 +89,19 @@ def analyze_discovery(
     initial_ask: str,
     messages: list[Message],
     run_cost: RunCost,
+    data_profile: Optional[DataProfile] = None,
 ) -> ScopingReportDraft:
     system_prompt = PROMPT_PATH.read_text(encoding="utf-8")
+    profile_block = (
+        f"\n\nUploaded Data Sample Profile:\n{data_profile.model_dump_json(indent=2)}\n"
+        if data_profile
+        else ""
+    )
     user_prompt = (
-        f"{_transcript_text(initial_ask, messages)}\n\n"
+        f"{_transcript_text(initial_ask, messages)}{profile_block}\n\n"
         "Output ONLY valid JSON matching the requested schema. Use only facts from the interview; write \"unknown\" if not stated."
     )
-    return llm.complete_json(
+    draft = llm.complete_json(
         stage="analyzer",
         system_prompt=system_prompt,
         user_prompt=user_prompt,
@@ -101,3 +109,6 @@ def analyze_discovery(
         run_cost=run_cost,
         mock_factory=lambda: _mock_analyze(initial_ask, messages),
     )
+    if data_profile is not None:
+        draft.data_readiness = data_profile.readiness
+    return draft

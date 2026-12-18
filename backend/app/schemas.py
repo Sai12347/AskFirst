@@ -39,6 +39,31 @@ class FeasibilityAssessment(BaseModel):
     reason: str
 
 
+class PIIDetection(BaseModel):
+    emails: int = 0
+    phones: int = 0
+    aadhaar_like: int = 0
+    samples_redacted: list[str] = Field(default_factory=list)
+
+
+class DataReadiness(BaseModel):
+    score: int = Field(..., ge=1, le=10)
+    issues: list[str] = Field(default_factory=list)
+    fixes: list[str] = Field(default_factory=list)
+
+
+class DataProfile(BaseModel):
+    filename: str
+    file_type: Literal["csv", "xlsx", "pdf"]
+    row_count: int = 0
+    column_count: int = 0
+    columns: list[str] = Field(default_factory=list)
+    missing_value_rate: float = 0.0
+    duplicate_rate: float = 0.0
+    pii_detected: PIIDetection = Field(default_factory=PIIDetection)
+    readiness: DataReadiness
+
+
 class CriticReview(BaseModel):
     weakest_assumptions: list[str] = Field(default_factory=list)
     unnecessary_ai: list[str] = Field(default_factory=list)
@@ -82,6 +107,13 @@ class ScopingReportDraft(BaseModel):
     estimated_monthly_cost_inr: str = "unknown"
     eval_plan: list[str] = Field(default_factory=list)
     open_questions: list[str] = Field(default_factory=list)
+    data_readiness: DataReadiness = Field(
+        default_factory=lambda: DataReadiness(
+            score=4,
+            issues=["No real data sample uploaded yet; readiness is unverified."],
+            fixes=["Upload a representative CSV, XLSX, or PDF sample to profile missing values, duplicates, and PII."],
+        )
+    )
 
     @field_validator("data_available", "data_missing", "risks", "eval_plan", "open_questions", mode="before")
     @classmethod
@@ -129,6 +161,7 @@ class SessionState(BaseModel):
     min_questions: int = 5
     max_questions: int = 8
     messages: list[Message]
+    data_profile: Optional[DataProfile] = None
     report: Optional[ScopingReport] = None
     run_cost: RunCost
     created_at: str

@@ -5,11 +5,12 @@ import uuid
 from datetime import datetime, timezone
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.analyzer import analyze_discovery
 from app.critic import run_critic_pass
+from app.data_check import profile_uploaded_file
 from app.db import SessionStore
 from app.interviewer import next_interview_turn
 from app.llm import LLMClient
@@ -115,6 +116,7 @@ def _finalize_report(session: SessionState, llm: LLMClient) -> SessionState:
         initial_ask=session.initial_ask,
         messages=session.messages,
         run_cost=session.run_cost,
+        data_profile=session.data_profile,
     )
     report = run_critic_pass(
         llm=llm,
@@ -126,6 +128,30 @@ def _finalize_report(session: SessionState, llm: LLMClient) -> SessionState:
     session.report = report
     session.status = "completed"
     return session
+
+
+async def _handle_data_upload(session_id: str, file: UploadFile) -> SessionState:
+    store = get_store()
+    session = store.get(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    content = await file.read()
+    try:
+        profile = profile_uploaded_file(file.filename or "sample", content)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    session.data_profile = profile
+    if session.report is not None:
+        session.report.data_readiness = profile.readiness
+    return store.save(session)
+
+
+@app.post("/api/sessions/{session_id}/data", response_model=SessionState)
+@app.post("/sessions/{session_id}/data", response_model=SessionState)
+async def upload_session_data(session_id: str, file: UploadFile = File(...)) -> SessionState:
+    return await _handle_data_upload(session_id, file)
 
 
 @app.post("/api/sessions/{session_id}/answer", response_model=SessionState)

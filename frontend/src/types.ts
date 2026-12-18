@@ -32,6 +32,31 @@ export interface FeasibilityAssessment {
   reason: string;
 }
 
+export interface PIIDetection {
+  emails: number;
+  phones: number;
+  aadhaar_like: number;
+  samples_redacted: string[];
+}
+
+export interface DataReadiness {
+  score: number;
+  issues: string[];
+  fixes: string[];
+}
+
+export interface DataProfile {
+  filename: string;
+  file_type: "csv" | "xlsx" | "pdf";
+  row_count: number;
+  column_count: number;
+  columns: string[];
+  missing_value_rate: number;
+  duplicate_rate: number;
+  pii_detected: PIIDetection;
+  readiness: DataReadiness;
+}
+
 export interface CriticReview {
   weakest_assumptions: string[];
   unnecessary_ai: string[];
@@ -52,6 +77,7 @@ export interface ScopingReport {
   estimated_monthly_cost_inr: string;
   eval_plan: string[];
   open_questions: string[];
+  data_readiness: DataReadiness;
   critic_review: CriticReview;
   run_cost: RunCost;
 }
@@ -64,6 +90,7 @@ export interface SessionState {
   min_questions: number;
   max_questions: number;
   messages: Message[];
+  data_profile: DataProfile | null;
   report: ScopingReport | null;
   run_cost: RunCost;
   created_at: string;
