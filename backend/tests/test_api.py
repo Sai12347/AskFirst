@@ -337,3 +337,29 @@ def test_multilingual_telugu_and_hindi_interview_with_english_report(client: Tes
     hi_gen = client.post(f"/api/sessions/{hi_session['id']}/generate").json()
     assert hi_gen["report"]["summary_language"] == "hi"
     assert any("\u0900" <= ch <= "\u097f" for ch in hi_gen["report"]["translated_summary"])
+
+
+def test_fastest_wins_multi_key_race_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    import time
+    from app.llm import LLMClient
+    from app.schemas import RunCost
+
+    monkeypatch.setenv("LLM_PROVIDER", "race")
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini-key")
+    monkeypatch.setenv("GROQ_API_KEY", "fake-groq-key")
+
+    llm = LLMClient()
+    assert llm.provider == "race"
+    assert len(llm.candidates) == 2
+
+    def fake_call_single(self, provider, model, api_key, system_prompt, user_prompt, json_mode):
+        if provider == "gemini":
+            time.sleep(0.25)
+            return "Slow Gemini answer", model, 10, 5
+        return "Fast Groq answer", model, 10, 5
+
+    monkeypatch.setattr(LLMClient, "_call_single", fake_call_single)
+    rc = RunCost()
+    ans = llm.complete_text(stage="interviewer", system_prompt="sys", user_prompt="usr", run_cost=rc)
+    assert ans == "Fast Groq answer"
+    assert rc.calls[0].provider == "groq"

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import concurrent.futures
 import json
 import os
 import re
@@ -13,8 +14,7 @@ from app.schemas import RunCost, UsageRecord
 
 T = TypeVar("T", bound=BaseModel)
 
-# Approximate USD per 1M tokens (input, output). Gemini free tier is $0,
-# but we still track paid-equivalent reference pricing for transparency.
+# Approximate USD per 1M tokens (input, output).
 MODEL_PRICING_PER_1M: dict[str, tuple[float, float]] = {
     "gemini-2.5-flash": (0.15, 0.60),
     "gemini-2.0-flash": (0.10, 0.40),
@@ -22,6 +22,7 @@ MODEL_PRICING_PER_1M: dict[str, tuple[float, float]] = {
     "gpt-4o": (2.50, 10.00),
     "claude-3-5-haiku-latest": (0.80, 4.00),
     "claude-3-5-sonnet-latest": (3.00, 15.00),
+    "llama-3.3-70b-versatile": (0.59, 0.79),
     "mock-discovery-v1": (0.0, 0.0),
 }
 
@@ -44,37 +45,107 @@ def _extract_json_block(text: str) -> str:
 
 
 class LLMClient:
-    """Model-agnostic LLM wrapper supporting Gemini, OpenAI, Anthropic, and deterministic Mock."""
+    """Model-agnostic LLM wrapper supporting Gemini, OpenAI, Anthropic, Groq, Mock, and Fastest-Wins Racing."""
 
     def __init__(self, provider: Optional[str] = None, model: Optional[str] = None) -> None:
         raw_provider = (provider or os.getenv("LLM_PROVIDER") or "gemini").strip().lower()
-        self.provider = raw_provider
-        self.model = model or self._default_model(raw_provider)
+        self.race_mode = raw_provider == "race" or os.getenv("LLM_RACE_MODE", "").lower() in {"1", "true", "yes"}
+        self.candidates: list[tuple[str, str, str]] = self._discover_candidates()
 
-        # Auto-fallback to mock if selected live provider has no API key configured
-        if self.provider != "mock" and not self._has_api_key(self.provider):
+        if raw_provider == "mock":
             self.provider = "mock"
             self.model = "mock-discovery-v1"
+            self.race_mode = False
+            return
+
+        if self.race_mode and len(self.candidates) >= 2:
+            self.provider = "race"
+            self.model = " vs ".join(f"{p}:{m}" for p, m, _ in self.candidates)
+            return
+
+        self.provider = raw_provider if raw_provider != "race" else (self.candidates[0][0] if self.candidates else "mock")
+        self.model = model or self._default_model(self.provider)
+
+        if self.provider != "mock" and not self._has_api_key(self.provider):
+            if self.candidates:
+                self.provider, self.model, _ = self.candidates[0]
+            else:
+                self.provider = "mock"
+                self.model = "mock-discovery-v1"
 
     @staticmethod
     def _default_model(provider: str) -> str:
-        if provider == "gemini":
+        if provider in ("gemini", "gemini2"):
             return os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
         if provider == "openai":
             return os.getenv("OPENAI_MODEL", "gpt-4o-mini")
         if provider == "anthropic":
             return os.getenv("ANTHROPIC_MODEL", "claude-3-5-haiku-latest")
+        if provider == "groq":
+            return os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
         return "mock-discovery-v1"
 
     @staticmethod
     def _has_api_key(provider: str) -> bool:
-        if provider == "gemini":
-            return bool(os.getenv("GEMINI_API_KEY"))
-        if provider == "openai":
-            return bool(os.getenv("OPENAI_API_KEY"))
-        if provider == "anthropic":
-            return bool(os.getenv("ANTHROPIC_API_KEY"))
-        return True
+        mapping = {
+            "gemini": "GEMINI_API_KEY",
+            "gemini2": "GEMINI_API_KEY_2",
+            "openai": "OPENAI_API_KEY",
+            "anthropic": "ANTHROPIC_API_KEY",
+            "groq": "GROQ_API_KEY",
+        }
+        env_var = mapping.get(provider)
+        return bool(os.getenv(env_var)) if env_var else True
+
+    def _discover_candidates(self) -> list[tuple[str, str, str]]:
+        """Return list of (provider_id, model_name, api_key) for every configured live key."""
+        found: list[tuple[str, str, str]] = []
+        if os.getenv("GEMINI_API_KEY"):
+            found.append(("gemini", self._default_model("gemini"), os.environ["GEMINI_API_KEY"]))
+        if os.getenv("GEMINI_API_KEY_2"):
+            found.append(("gemini2", os.getenv("GEMINI_MODEL_2", self._default_model("gemini")), os.environ["GEMINI_API_KEY_2"]))
+        if os.getenv("GROQ_API_KEY"):
+            found.append(("groq", self._default_model("groq"), os.environ["GROQ_API_KEY"]))
+        if os.getenv("OPENAI_API_KEY"):
+            found.append(("openai", self._default_model("openai"), os.environ["OPENAI_API_KEY"]))
+        if os.getenv("ANTHROPIC_API_KEY"):
+            found.append(("anthropic", self._default_model("anthropic"), os.environ["ANTHROPIC_API_KEY"]))
+        return found
+
+    def _race_providers(
+        self, system_prompt: str, user_prompt: str, json_mode: bool
+    ) -> tuple[str, str, str, int, int]:
+        """Fire all configured providers in parallel and return the first valid response."""
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=len(self.candidates))
+        futures = {
+            pool.submit(self._call_single, prov, mod, key, system_prompt, user_prompt, json_mode): (prov, mod)
+            for prov, mod, key in self.candidates
+        }
+        last_err: Optional[Exception] = None
+        pending = set(futures.keys())
+        try:
+            while pending:
+                done, pending = concurrent.futures.wait(
+                    pending, return_when=concurrent.futures.FIRST_COMPLETED
+                )
+                for fut in done:
+                    prov, mod = futures[fut]
+                    try:
+                        text, used_model, in_tok, out_tok = fut.result()
+                        if json_mode:
+                            # Validate JSON extractability before declaring winner
+                            json.loads(_extract_json_block(text))
+                        for p in pending:
+                            p.cancel()
+                        return text, prov, used_model, in_tok, out_tok
+                    except Exception as exc:
+                        last_err = exc
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+
+        if last_err is not None:
+            raise last_err
+        raise RuntimeError("All raced LLM providers failed.")
 
     def complete_json(
         self,
@@ -87,6 +158,8 @@ class LLMClient:
         mock_factory: Optional[Any] = None,
     ) -> T:
         started = time.perf_counter()
+        used_provider = self.provider
+        used_model = self.model
 
         if self.provider == "mock":
             if mock_factory is None:
@@ -97,23 +170,32 @@ class LLMClient:
             parsed = response_model.model_validate(payload)
         else:
             try:
-                raw_text, in_tok, out_tok = self._call_provider(system_prompt, user_prompt)
+                if self.race_mode and len(self.candidates) >= 2:
+                    raw_text, used_provider, used_model, in_tok, out_tok = self._race_providers(
+                        system_prompt, user_prompt, json_mode=True
+                    )
+                else:
+                    raw_text, used_model, in_tok, out_tok = self._call_single(
+                        self.provider, self.model, self._key_for(self.provider), system_prompt, user_prompt, True
+                    )
                 json_str = _extract_json_block(raw_text)
                 parsed = response_model.model_validate_json(json_str)
             except Exception:
                 if mock_factory is None:
                     raise
+                used_provider = "mock-fallback"
+                used_model = "mock-discovery-v1"
                 payload = mock_factory()
                 in_tok = max(60, len(system_prompt + user_prompt) // 4)
                 out_tok = max(40, len(json.dumps(payload)) // 4)
                 parsed = response_model.model_validate(payload)
 
         latency_ms = int((time.perf_counter() - started) * 1000)
-        cost = estimate_cost_usd(self.model, in_tok, out_tok)
+        cost = estimate_cost_usd(used_model, in_tok, out_tok)
         rec = UsageRecord(
             stage=stage,
-            provider=self.provider,
-            model=self.model,
+            provider=used_provider,
+            model=used_model,
             input_tokens=in_tok,
             output_tokens=out_tok,
             cost_usd=cost,
@@ -135,6 +217,8 @@ class LLMClient:
         mock_factory: Optional[Any] = None,
     ) -> str:
         started = time.perf_counter()
+        used_provider = self.provider
+        used_model = self.model
 
         if self.provider == "mock":
             if mock_factory is None:
@@ -144,21 +228,30 @@ class LLMClient:
             out_tok = max(12, len(text) // 4)
         else:
             try:
-                raw_text, in_tok, out_tok = self._call_provider(system_prompt, user_prompt, json_mode=False)
+                if self.race_mode and len(self.candidates) >= 2:
+                    raw_text, used_provider, used_model, in_tok, out_tok = self._race_providers(
+                        system_prompt, user_prompt, json_mode=False
+                    )
+                else:
+                    raw_text, used_model, in_tok, out_tok = self._call_single(
+                        self.provider, self.model, self._key_for(self.provider), system_prompt, user_prompt, False
+                    )
                 text = raw_text.strip()
             except Exception:
                 if mock_factory is None:
                     raise
+                used_provider = "mock-fallback"
+                used_model = "mock-discovery-v1"
                 text = str(mock_factory()).strip()
                 in_tok = max(60, len(system_prompt + user_prompt) // 4)
                 out_tok = max(12, len(text) // 4)
 
         latency_ms = int((time.perf_counter() - started) * 1000)
-        cost = estimate_cost_usd(self.model, in_tok, out_tok)
+        cost = estimate_cost_usd(used_model, in_tok, out_tok)
         rec = UsageRecord(
             stage=stage,
-            provider=self.provider,
-            model=self.model,
+            provider=used_provider,
+            model=used_model,
             input_tokens=in_tok,
             output_tokens=out_tok,
             cost_usd=cost,
@@ -170,21 +263,43 @@ class LLMClient:
         run_cost.total_cost_usd = round(run_cost.total_cost_usd + cost, 6)
         return text
 
-    def _call_provider(
-        self, system_prompt: str, user_prompt: str, json_mode: bool = True
-    ) -> tuple[str, int, int]:
-        if self.provider == "gemini":
-            return self._call_gemini(system_prompt, user_prompt, json_mode=json_mode)
-        if self.provider == "openai":
-            return self._call_openai(system_prompt, user_prompt, json_mode=json_mode)
-        if self.provider == "anthropic":
-            return self._call_anthropic(system_prompt, user_prompt)
-        raise ValueError(f"Unsupported LLM_PROVIDER: {self.provider}")
+    @staticmethod
+    def _key_for(provider: str) -> str:
+        mapping = {
+            "gemini": "GEMINI_API_KEY",
+            "gemini2": "GEMINI_API_KEY_2",
+            "openai": "OPENAI_API_KEY",
+            "anthropic": "ANTHROPIC_API_KEY",
+            "groq": "GROQ_API_KEY",
+        }
+        return os.environ[mapping[provider]]
+
+    def _call_single(
+        self,
+        provider: str,
+        model: str,
+        api_key: str,
+        system_prompt: str,
+        user_prompt: str,
+        json_mode: bool,
+    ) -> tuple[str, str, int, int]:
+        if provider in ("gemini", "gemini2"):
+            return self._call_gemini(model, api_key, system_prompt, user_prompt, json_mode=json_mode)
+        if provider == "openai":
+            return self._call_openai_compat(
+                "https://api.openai.com/v1/chat/completions", model, api_key, system_prompt, user_prompt, json_mode
+            )
+        if provider == "groq":
+            return self._call_openai_compat(
+                "https://api.groq.com/openai/v1/chat/completions", model, api_key, system_prompt, user_prompt, json_mode
+            )
+        if provider == "anthropic":
+            return self._call_anthropic(model, api_key, system_prompt, user_prompt)
+        raise ValueError(f"Unsupported LLM_PROVIDER: {provider}")
 
     def _call_gemini(
-        self, system_prompt: str, user_prompt: str, json_mode: bool = True
-    ) -> tuple[str, int, int]:
-        api_key = os.environ["GEMINI_API_KEY"]
+        self, model: str, api_key: str, system_prompt: str, user_prompt: str, json_mode: bool = True
+    ) -> tuple[str, str, int, int]:
         gen_config: dict[str, Any] = {"temperature": 0.2}
         if json_mode:
             gen_config["responseMimeType"] = "application/json"
@@ -193,7 +308,7 @@ class LLMClient:
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
             "generationConfig": gen_config,
         }
-        candidates = [self.model]
+        candidates = [model]
         for fallback_model in ("gemini-2.5-flash", "gemini-2.0-flash"):
             if fallback_model not in candidates:
                 candidates.append(fallback_model)
@@ -216,10 +331,9 @@ class LLMClient:
                         continue
                     resp.raise_for_status()
                     data = resp.json()
-                    self.model = model_name
                     text = data["candidates"][0]["content"]["parts"][0]["text"]
                     usage = data.get("usageMetadata", {})
-                    return text, int(usage.get("promptTokenCount", 0)), int(usage.get("candidatesTokenCount", 0))
+                    return text, model_name, int(usage.get("promptTokenCount", 0)), int(usage.get("candidatesTokenCount", 0))
                 except Exception as exc:
                     last_err = exc
                     continue
@@ -227,14 +341,13 @@ class LLMClient:
             raise last_err
         raise RuntimeError("Gemini request failed.")
 
-    def _call_openai(
-        self, system_prompt: str, user_prompt: str, json_mode: bool = True
-    ) -> tuple[str, int, int]:
-        api_key = os.environ["OPENAI_API_KEY"]
-        url = "https://api.openai.com/v1/chat/completions"
+    @staticmethod
+    def _call_openai_compat(
+        url: str, model: str, api_key: str, system_prompt: str, user_prompt: str, json_mode: bool = True
+    ) -> tuple[str, str, int, int]:
         headers = {"Authorization": f"Bearer {api_key}"}
         body: dict[str, Any] = {
-            "model": self.model,
+            "model": model,
             "temperature": 0.2,
             "messages": [
                 {"role": "system", "content": system_prompt},
@@ -243,16 +356,18 @@ class LLMClient:
         }
         if json_mode:
             body["response_format"] = {"type": "json_object"}
-        with httpx.Client(timeout=45.0) as client:
+        with httpx.Client(timeout=25.0) as client:
             resp = client.post(url, headers=headers, json=body)
             resp.raise_for_status()
             data = resp.json()
         text = data["choices"][0]["message"]["content"]
         usage = data.get("usage", {})
-        return text, int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0))
+        return text, model, int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0))
 
-    def _call_anthropic(self, system_prompt: str, user_prompt: str) -> tuple[str, int, int]:
-        api_key = os.environ["ANTHROPIC_API_KEY"]
+    @staticmethod
+    def _call_anthropic(
+        model: str, api_key: str, system_prompt: str, user_prompt: str
+    ) -> tuple[str, str, int, int]:
         url = "https://api.anthropic.com/v1/messages"
         headers = {
             "x-api-key": api_key,
@@ -260,16 +375,16 @@ class LLMClient:
             "content-type": "application/json",
         }
         body = {
-            "model": self.model,
+            "model": model,
             "max_tokens": 2048,
             "temperature": 0.2,
             "system": system_prompt,
             "messages": [{"role": "user", "content": user_prompt}],
         }
-        with httpx.Client(timeout=45.0) as client:
+        with httpx.Client(timeout=25.0) as client:
             resp = client.post(url, headers=headers, json=body)
             resp.raise_for_status()
             data = resp.json()
         text = data["content"][0]["text"]
         usage = data.get("usage", {})
-        return text, int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0))
+        return text, model, int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0))
