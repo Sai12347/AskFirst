@@ -10,6 +10,8 @@ from typing import Optional
 from app.schemas import (
     CostEstimateResponse,
     DataProfile,
+    EvalRunCase,
+    EvalRunRecord,
     Message,
     ReportFeedback,
     RunCost,
@@ -162,3 +164,94 @@ class SessionStore:
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
+
+
+class EvalRunStore:
+    def __init__(self, db_path: Optional[str] = None) -> None:
+        self.db_path = db_path or get_db_path()
+        self._init_db()
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.db_path)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def _init_db(self) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS eval_runs (
+                    id TEXT PRIMARY KEY,
+                    prompt_version TEXT NOT NULL,
+                    provider TEXT NOT NULL,
+                    model TEXT NOT NULL,
+                    case_count INTEGER NOT NULL,
+                    avg_overall REAL NOT NULL,
+                    avg_problem_accuracy REAL NOT NULL,
+                    avg_missing_risks REAL NOT NULL,
+                    avg_realistic_cost REAL NOT NULL,
+                    avg_usefulness_of_first_build REAL NOT NULL,
+                    total_cost_usd REAL NOT NULL,
+                    cases_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.commit()
+
+    def save_run(self, run: EvalRunRecord) -> EvalRunRecord:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO eval_runs (
+                    id, prompt_version, provider, model, case_count,
+                    avg_overall, avg_problem_accuracy, avg_missing_risks,
+                    avg_realistic_cost, avg_usefulness_of_first_build,
+                    total_cost_usd, cases_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    run.id,
+                    run.prompt_version,
+                    run.provider,
+                    run.model,
+                    run.case_count,
+                    run.avg_overall,
+                    run.avg_problem_accuracy,
+                    run.avg_missing_risks,
+                    run.avg_realistic_cost,
+                    run.avg_usefulness_of_first_build,
+                    run.total_cost_usd,
+                    json.dumps([c.model_dump() for c in run.cases]),
+                    run.created_at,
+                ),
+            )
+            conn.commit()
+        return run
+
+    def list_runs(self, limit: int = 50) -> list[EvalRunRecord]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM eval_runs ORDER BY created_at ASC LIMIT ?", (limit,)
+            ).fetchall()
+        out: list[EvalRunRecord] = []
+        for r in rows:
+            cases = [EvalRunCase(**c) for c in json.loads(r["cases_json"])]
+            out.append(
+                EvalRunRecord(
+                    id=r["id"],
+                    prompt_version=r["prompt_version"],
+                    provider=r["provider"],
+                    model=r["model"],
+                    case_count=r["case_count"],
+                    avg_overall=r["avg_overall"],
+                    avg_problem_accuracy=r["avg_problem_accuracy"],
+                    avg_missing_risks=r["avg_missing_risks"],
+                    avg_realistic_cost=r["avg_realistic_cost"],
+                    avg_usefulness_of_first_build=r["avg_usefulness_of_first_build"],
+                    total_cost_usd=r["total_cost_usd"],
+                    cases=cases,
+                    created_at=r["created_at"],
+                )
+            )
+        return out

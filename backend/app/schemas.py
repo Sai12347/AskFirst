@@ -159,6 +159,35 @@ class ReportFeedback(BaseModel):
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
+class EvalRunCase(BaseModel):
+    id: str
+    vague_ask: str
+    overall_score: float
+    problem_accuracy: int
+    missing_risks: int
+    realistic_cost: int
+    usefulness_of_first_build: int
+    ai_needed: str
+    gold_ai_needed: bool
+    cost_usd: float
+
+
+class EvalRunRecord(BaseModel):
+    id: str
+    prompt_version: str
+    provider: str
+    model: str
+    case_count: int
+    avg_overall: float
+    avg_problem_accuracy: float
+    avg_missing_risks: float
+    avg_realistic_cost: float
+    avg_usefulness_of_first_build: float
+    total_cost_usd: float
+    cases: list[EvalRunCase] = Field(default_factory=list)
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
 class ScopingReport(ScopingReportDraft):
     critic_review: CriticReview
     client_brief: Optional[ClientBrief] = None

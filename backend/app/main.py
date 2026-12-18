@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -16,13 +17,14 @@ from app.client_brief import generate_client_brief
 from app.cost_model import calculate_monthly_estimate
 from app.critic import run_critic_pass
 from app.data_check import profile_uploaded_file
-from app.db import SessionStore
+from app.db import EvalRunStore, SessionStore
 from app.interviewer import next_interview_turn
 from app.llm import LLMClient
 from app.schemas import (
     AnswerRequest,
     CostEstimateRequest,
     CostEstimateResponse,
+    EvalRunRecord,
     FeedbackRequest,
     Message,
     PublicBriefResponse,
@@ -329,3 +331,22 @@ def submit_feedback(session_id: str, payload: FeedbackRequest) -> SessionState:
         saved_eval_case_id=saved_case_id,
     )
     return store.save(session)
+
+
+@app.get("/api/evals", response_model=list[EvalRunRecord])
+def list_eval_runs() -> list[EvalRunRecord]:
+    return EvalRunStore().list_runs(limit=50)
+
+
+@app.post("/api/evals/run", response_model=EvalRunRecord, status_code=201)
+def trigger_eval_run(prompt_version: str | None = None, mock: bool = True) -> EvalRunRecord:
+    repo_root = str(Path(__file__).resolve().parent.parent.parent)
+    if repo_root not in sys.path:
+        sys.path.insert(0, repo_root)
+    from evals.run_evals import execute_eval_run
+
+    return execute_eval_run(
+        provider="mock" if mock else None,
+        prompt_version=prompt_version,
+        save=True,
+    )

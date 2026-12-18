@@ -1,4 +1,4 @@
-import type { CostEstimateResponse, PublicBriefResponse, SessionState } from "./types";
+import type { CostEstimateResponse, EvalRunRecord, PublicBriefResponse, SessionState } from "./types";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 
@@ -90,5 +90,18 @@ export function submitFeedback(sessionId: string, rating: "up" | "down", comment
   return request<SessionState>(`/api/sessions/${sessionId}/feedback`, {
     method: "POST",
     body: JSON.stringify({ rating, comment }),
+  });
+}
+
+export function listEvalRuns() {
+  return request<EvalRunRecord[]>("/api/evals");
+}
+
+export function triggerEvalRun(promptVersion?: string) {
+  const qs = promptVersion?.trim()
+    ? `?prompt_version=${encodeURIComponent(promptVersion.trim())}&mock=true`
+    : "?mock=true";
+  return request<EvalRunRecord>(`/api/evals/run${qs}`, {
+    method: "POST",
   });
 }

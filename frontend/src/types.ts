@@ -116,6 +116,35 @@ export interface ReportFeedback {
   created_at: string;
 }
 
+export interface EvalRunCase {
+  id: string;
+  vague_ask: string;
+  overall_score: number;
+  problem_accuracy: number;
+  missing_risks: number;
+  realistic_cost: number;
+  usefulness_of_first_build: number;
+  ai_needed: string;
+  gold_ai_needed: boolean;
+  cost_usd: number;
+}
+
+export interface EvalRunRecord {
+  id: string;
+  prompt_version: string;
+  provider: string;
+  model: string;
+  case_count: number;
+  avg_overall: number;
+  avg_problem_accuracy: number;
+  avg_missing_risks: number;
+  avg_realistic_cost: number;
+  avg_usefulness_of_first_build: number;
+  total_cost_usd: number;
+  cases: EvalRunCase[];
+  created_at: string;
+}
+
 export interface ScopingReport {
   problem_statement: string;
   affected_users: string;

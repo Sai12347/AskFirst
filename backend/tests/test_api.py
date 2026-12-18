@@ -286,3 +286,22 @@ def test_feedback_thumbs_down_appends_eval_case(
     assert lines[0]["id"] == f"fb-{session_id}"
     assert lines[0]["note"] == "Missed ERP approval threshold risk"
     assert lines[0]["vague_ask"] == "We want AI for invoice approval"
+
+
+def test_eval_runs_saved_to_sqlite_and_listed(client: TestClient) -> None:
+    r1 = client.post("/api/evals/run?prompt_version=v1.0-baseline&mock=true")
+    assert r1.status_code == 201
+    run1 = r1.json()
+    assert run1["prompt_version"] == "v1.0-baseline"
+    assert run1["case_count"] == 5
+    assert run1["avg_overall"] >= 4.0
+
+    r2 = client.post("/api/evals/run?prompt_version=v1.1-candidate&mock=true")
+    assert r2.status_code == 201
+
+    listed = client.get("/api/evals")
+    assert listed.status_code == 200
+    runs = listed.json()
+    assert len(runs) == 2
+    assert runs[0]["prompt_version"] == "v1.0-baseline"
+    assert runs[1]["prompt_version"] == "v1.1-candidate"

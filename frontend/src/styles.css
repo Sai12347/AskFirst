@@ -197,6 +197,29 @@ body {
 .vote-btn.vote-down { border-color: var(--red); color: #fecaca; background: rgba(248, 113, 113, .14); }
 .feedback-form { display: flex; gap: .75rem; margin-top: .85rem; }
 .feedback-saved { margin: .75rem 0 0; font-size: .85rem; color: var(--green); }
+
+.eval-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.eval-run-controls { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+.eval-run-controls input { min-width: 240px; }
+.chart-wrap { width: 100%; overflow-x: auto; }
+.eval-chart { width: 100%; max-width: 860px; height: auto; display: block; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: .65rem; font-size: .8rem; color: var(--muted); }
+.legend-item { display: inline-flex; align-items: center; gap: .4rem; }
+.legend-item i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; }
+.legend-item i.dashed { border-top: 2px dashed var(--accent); background: transparent; height: 0; }
+.compare-pickers { display: flex; gap: .75rem; flex-wrap: wrap; }
+.compare-pickers label { display: flex; flex-direction: column; gap: .25rem; font-size: .74rem; color: var(--muted); }
+.compare-pickers select {
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: .45rem .65rem;
+  font-size: .82rem;
+}
+.delta-good { color: var(--green); }
+.delta-bad { color: var(--red); }
+.delta-flat { color: var(--muted); }
 .topbar {
   display: flex;
   justify-content: space-between;

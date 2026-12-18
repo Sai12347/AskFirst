@@ -11,6 +11,7 @@ import {
   submitFeedback,
   uploadSessionData,
 } from "./api";
+import { EvalsPage } from "./components/EvalsPage";
 import { PublicBriefView } from "./components/PublicBriefView";
 import { ReportView } from "./components/ReportView";
 import type { SessionState } from "./types";
@@ -39,6 +40,9 @@ export default function App() {
   const shareMatch = window.location.pathname.match(/^\/share\/([^/]+)\/?$/);
   if (shareMatch) {
     return <PublicBriefView token={decodeURIComponent(shareMatch[1])} />;
+  }
+  if (window.location.pathname === "/evals" || window.location.pathname === "/evals/") {
+    return <EvalsPage />;
   }
 
   const [health, setHealth] = useState<{ provider: string; model: string } | null>(null);
@@ -212,6 +216,9 @@ export default function App() {
           >
             {showHistory ? "Hide History" : `History (${history.length})`}
           </button>
+          <a className="btn secondary compact-btn" href="/evals">
+            Evals
+          </a>
           <button
             className="btn primary compact-btn"
             type="button"
