@@ -95,6 +95,20 @@ export interface CriticReview {
   cheaper_non_ai_alternative: string;
 }
 
+export interface ClientBrief {
+  headline: string;
+  what_will_work: string;
+  what_wont: string;
+  what_it_will_cost: string;
+  word_count: number;
+}
+
+export interface PublicBriefResponse {
+  share_token: string;
+  created_at: string;
+  client_brief: ClientBrief;
+}
+
 export interface ScopingReport {
   problem_statement: string;
   affected_users: string;
@@ -111,6 +125,7 @@ export interface ScopingReport {
   open_questions: string[];
   data_readiness: DataReadiness;
   critic_review: CriticReview;
+  client_brief: ClientBrief | null;
   run_cost: RunCost;
 }
 
@@ -125,6 +140,7 @@ export interface SessionState {
   data_profile: DataProfile | null;
   cost_estimate: CostEstimateResponse | null;
   report: ScopingReport | null;
+  share_token: string | null;
   run_cost: RunCost;
   created_at: string;
   updated_at: string;

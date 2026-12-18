@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 import uuid
 from datetime import datetime, timezone
 
@@ -9,6 +10,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.analyzer import analyze_discovery
+from app.client_brief import generate_client_brief
 from app.cost_model import calculate_monthly_estimate
 from app.critic import run_critic_pass
 from app.data_check import profile_uploaded_file
@@ -20,6 +22,7 @@ from app.schemas import (
     CostEstimateRequest,
     CostEstimateResponse,
     Message,
+    PublicBriefResponse,
     RunCost,
     SessionCreateRequest,
     SessionState,
@@ -134,7 +137,13 @@ def _finalize_report(session: SessionState, llm: LLMClient) -> SessionState:
         draft=draft,
         run_cost=session.run_cost,
     )
+    report.client_brief = generate_client_brief(
+        llm=llm,
+        report=report,
+        run_cost=session.run_cost,
+    )
     session.report = report
+    session.share_token = session.share_token or secrets.token_urlsafe(12)
     session.status = "completed"
     return session
 
@@ -248,3 +257,16 @@ def generate_report_now(session_id: str) -> SessionState:
     llm = get_llm()
     _finalize_report(session, llm)
     return store.save(session)
+
+
+@app.get("/api/share/{token}", response_model=PublicBriefResponse)
+@app.get("/share/{token}", response_model=PublicBriefResponse)
+def get_public_brief(token: str) -> PublicBriefResponse:
+    session = get_store().get_by_share_token(token)
+    if not session or not session.report or not session.report.client_brief:
+        raise HTTPException(status_code=404, detail="Shared brief not found")
+    return PublicBriefResponse(
+        share_token=token,
+        created_at=session.updated_at,
+        client_brief=session.report.client_brief,
+    )

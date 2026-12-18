@@ -37,6 +37,7 @@ class SessionStore:
                     data_profile_json TEXT,
                     cost_estimate_json TEXT,
                     report_json TEXT,
+                    share_token TEXT,
                     cost_json TEXT NOT NULL,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
@@ -48,6 +49,8 @@ class SessionStore:
                 conn.execute("ALTER TABLE sessions ADD COLUMN data_profile_json TEXT")
             if "cost_estimate_json" not in cols:
                 conn.execute("ALTER TABLE sessions ADD COLUMN cost_estimate_json TEXT")
+            if "share_token" not in cols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN share_token TEXT")
             conn.commit()
 
     def save(self, session: SessionState) -> SessionState:
@@ -57,8 +60,8 @@ class SessionStore:
                 """
                 INSERT INTO sessions (
                     id, initial_ask, status, questions_asked,
-                    messages_json, data_profile_json, cost_estimate_json, report_json, cost_json, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    messages_json, data_profile_json, cost_estimate_json, report_json, share_token, cost_json, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     status = excluded.status,
                     questions_asked = excluded.questions_asked,
@@ -66,6 +69,7 @@ class SessionStore:
                     data_profile_json = excluded.data_profile_json,
                     cost_estimate_json = excluded.cost_estimate_json,
                     report_json = excluded.report_json,
+                    share_token = excluded.share_token,
                     cost_json = excluded.cost_json,
                     updated_at = excluded.updated_at
                 """,
@@ -78,6 +82,7 @@ class SessionStore:
                     session.data_profile.model_dump_json() if session.data_profile else None,
                     session.cost_estimate.model_dump_json() if session.cost_estimate else None,
                     session.report.model_dump_json() if session.report else None,
+                    session.share_token,
                     session.run_cost.model_dump_json(),
                     session.created_at,
                     session.updated_at,
@@ -89,6 +94,13 @@ class SessionStore:
     def get(self, session_id: str) -> Optional[SessionState]:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        if not row:
+            return None
+        return self._row_to_session(row)
+
+    def get_by_share_token(self, token: str) -> Optional[SessionState]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM sessions WHERE share_token = ?", (token,)).fetchone()
         if not row:
             return None
         return self._row_to_session(row)
@@ -130,6 +142,7 @@ class SessionStore:
             data_profile=data_profile,
             cost_estimate=cost_estimate,
             report=report,
+            share_token=row["share_token"],
             run_cost=run_cost,
             created_at=row["created_at"],
             updated_at=row["updated_at"],

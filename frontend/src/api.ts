@@ -1,4 +1,4 @@
-import type { CostEstimateResponse, SessionState } from "./types";
+import type { CostEstimateResponse, PublicBriefResponse, SessionState } from "./types";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 
@@ -80,4 +80,8 @@ export function estimateSessionCost(
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export function getPublicBrief(token: string) {
+  return request<PublicBriefResponse>(`/api/share/${encodeURIComponent(token)}`);
 }

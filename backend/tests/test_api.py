@@ -212,3 +212,35 @@ def test_monthly_cost_estimate_and_routing(client: TestClient) -> None:
     # Verify persisted on session
     fetched = client.get(f"/api/sessions/{session_id}").json()
     assert fetched["cost_estimate"]["monthly_requests"] == 15000
+
+
+def test_client_brief_and_public_share_route(client: TestClient) -> None:
+    create = client.post("/api/sessions", json={"initial_ask": "We want AI for customer service"})
+    assert create.status_code == 201
+    session_id = create.json()["id"]
+
+    gen = client.post(f"/api/sessions/{session_id}/generate")
+    assert gen.status_code == 200
+    session = gen.json()
+    token = session["share_token"]
+    assert token
+
+    brief = session["report"]["client_brief"]
+    assert brief is not None
+    assert brief["word_count"] < 250
+    assert brief["what_will_work"]
+    assert brief["what_wont"]
+    assert brief["what_it_will_cost"]
+
+    # Public read-only route /share/{token} returns ONLY the client brief
+    pub = client.get(f"/share/{token}")
+    assert pub.status_code == 200
+    body = pub.json()
+    assert set(body.keys()) == {"share_token", "created_at", "client_brief"}
+    assert body["client_brief"]["what_will_work"] == brief["what_will_work"]
+    assert "messages" not in body
+    assert "critic_review" not in body
+
+    # /api/share/{token} also works; unknown token returns 404
+    assert client.get(f"/api/share/{token}").status_code == 200
+    assert client.get("/share/nonexistent-token").status_code == 404

@@ -10,6 +10,7 @@ import {
   submitAnswer,
   uploadSessionData,
 } from "./api";
+import { PublicBriefView } from "./components/PublicBriefView";
 import { ReportView } from "./components/ReportView";
 import type { SessionState } from "./types";
 
@@ -34,6 +35,11 @@ function formatShortTime(iso: string): string {
 }
 
 export default function App() {
+  const shareMatch = window.location.pathname.match(/^\/share\/([^/]+)\/?$/);
+  if (shareMatch) {
+    return <PublicBriefView token={decodeURIComponent(shareMatch[1])} />;
+  }
+
   const [health, setHealth] = useState<{ provider: string; model: string } | null>(null);
   const [history, setHistory] = useState<SessionState[]>([]);
   const [historySearch, setHistorySearch] = useState("");
@@ -389,6 +395,7 @@ export default function App() {
           {session && session.report && (
             <ReportView
               sessionId={session.id}
+              shareToken={session.share_token}
               report={session.report}
               messages={session.messages}
               dataProfile={session.data_profile}

@@ -133,8 +133,23 @@ class CriticPassOutput(BaseModel):
         return _ensure_str_list(v)
 
 
+class ClientBrief(BaseModel):
+    headline: str
+    what_will_work: str
+    what_wont: str
+    what_it_will_cost: str
+    word_count: int = Field(..., ge=1, lt=250)
+
+
+class PublicBriefResponse(BaseModel):
+    share_token: str
+    created_at: str
+    client_brief: ClientBrief
+
+
 class ScopingReport(ScopingReportDraft):
     critic_review: CriticReview
+    client_brief: Optional[ClientBrief] = None
     run_cost: RunCost
 
 
@@ -205,6 +220,7 @@ class SessionState(BaseModel):
     data_profile: Optional[DataProfile] = None
     cost_estimate: Optional[CostEstimateResponse] = None
     report: Optional[ScopingReport] = None
+    share_token: Optional[str] = None
     run_cost: RunCost
     created_at: str
     updated_at: str

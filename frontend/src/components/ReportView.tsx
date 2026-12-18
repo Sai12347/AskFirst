@@ -3,6 +3,7 @@ import type { CostEstimateResponse, DataProfile, Message, ScopingReport } from "
 
 interface Props {
   sessionId: string;
+  shareToken: string | null;
   report: ScopingReport;
   messages: Message[];
   dataProfile: DataProfile | null;
@@ -91,6 +92,7 @@ function downloadFile(filename: string, content: string, mime: string) {
 }
 
 export function ReportView({
+  shareToken,
   report,
   messages,
   dataProfile,
@@ -101,8 +103,9 @@ export function ReportView({
   onEstimateCost,
   onReset,
 }: Props) {
-  const [activeTab, setActiveTab] = useState<"overview" | "cost">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "brief" | "cost">("overview");
   const [copied, setCopied] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
   const [showTranscript, setShowTranscript] = useState(false);
 
   const [dailyVolume, setDailyVolume] = useState(costEstimate?.daily_volume ?? 1000);
@@ -111,7 +114,7 @@ export function ReportView({
   const [cheapModel, setCheapModel] = useState("gemini-2.5-flash");
   const [strongModel, setStrongModel] = useState("claude-3-5-sonnet-latest");
 
-  const { critic_review: critic, run_cost: run, data_readiness: readiness } = report;
+  const { critic_review: critic, run_cost: run, data_readiness: readiness, client_brief: brief } = report;
   const feasTone =
     report.feasibility_score.score >= 7 ? "low" : report.feasibility_score.score >= 4 ? "medium" : "high";
   const readinessTone =
@@ -121,6 +124,14 @@ export function ReportView({
     await navigator.clipboard.writeText(reportToMarkdown(report));
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
+  }
+
+  async function handleCopyShareLink() {
+    if (!shareToken) return;
+    const shareUrl = `${window.location.origin}/share/${shareToken}`;
+    await navigator.clipboard.writeText(shareUrl);
+    setLinkCopied(true);
+    setTimeout(() => setLinkCopied(false), 1800);
   }
 
   function handleEstimateSubmit(e: FormEvent) {
@@ -145,6 +156,11 @@ export function ReportView({
           </p>
         </div>
         <div className="report-actions">
+          {shareToken && (
+            <button className="btn primary" onClick={handleCopyShareLink}>
+              {linkCopied ? "Link Copied!" : "Copy Link"}
+            </button>
+          )}
           <button className="btn secondary" onClick={() => setShowTranscript((v) => !v)}>
             {showTranscript ? "Hide Transcript" : `Transcript (${messages.length})`}
           </button>
@@ -199,12 +215,61 @@ export function ReportView({
         </button>
         <button
           type="button"
+          className={`tab-btn ${activeTab === "brief" ? "active" : ""}`}
+          onClick={() => setActiveTab("brief")}
+        >
+          Client Brief {brief ? `(${brief.word_count}w)` : ""}
+        </button>
+        <button
+          type="button"
           className={`tab-btn ${activeTab === "cost" ? "active" : ""}`}
           onClick={() => setActiveTab("cost")}
         >
           Cost {costEstimate ? `(₹${Math.round(costEstimate.routing.monthly_cost_inr).toLocaleString("en-IN")}/mo)` : ""}
         </button>
       </div>
+
+      {activeTab === "brief" && brief && (
+        <div className="panel brief-preview">
+          <div className="panel-row">
+            <div>
+              <span className="eyebrow">PLAIN-ENGLISH CLIENT BRIEF · UNDER 250 WORDS</span>
+              <h3>{brief.headline}</h3>
+            </div>
+            <div className="readiness-actions">
+              <span className="pill">{brief.word_count} words</span>
+              {shareToken && (
+                <>
+                  <button className="btn primary compact-btn" onClick={handleCopyShareLink}>
+                    {linkCopied ? "Link Copied!" : "Copy Link"}
+                  </button>
+                  <a
+                    className="btn secondary compact-btn"
+                    href={`/share/${shareToken}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Open /share ↗
+                  </a>
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className="brief-section">
+            <h4>What will work</h4>
+            <p>{brief.what_will_work}</p>
+          </div>
+          <div className="brief-section">
+            <h4>What won't</h4>
+            <p>{brief.what_wont}</p>
+          </div>
+          <div className="brief-section">
+            <h4>What it will cost</h4>
+            <p>{brief.what_it_will_cost}</p>
+          </div>
+        </div>
+      )}
 
       {activeTab === "cost" && (
         <div className="cost-tab">
