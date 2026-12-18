@@ -220,6 +220,21 @@ body {
 .delta-good { color: var(--green); }
 .delta-bad { color: var(--red); }
 .delta-flat { color: var(--muted); }
+
+.lang-selector { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin-top: 1rem; }
+.lang-label { font-size: .8rem; color: var(--muted); font-weight: 600; margin-right: .25rem; }
+.lang-btn {
+  background: var(--bg);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: .38rem .85rem;
+  font-size: .82rem;
+  cursor: pointer;
+}
+.lang-btn.active { background: var(--accent); color: var(--accent-dark); border-color: var(--accent); font-weight: 600; }
+.translated-box { margin-bottom: 1.15rem; border-color: rgba(245, 185, 81, .45); background: rgba(245, 185, 81, .06); }
+.translated-text { margin: .25rem 0 0; font-size: 1.02rem; line-height: 1.75; }
 .topbar {
   display: flex;
   justify-content: space-between;

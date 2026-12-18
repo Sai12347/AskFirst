@@ -1,3 +1,5 @@
+export type LanguageCode = "en" | "hi" | "te";
+
 export interface Message {
   role: "client" | "interviewer";
   content: string;
@@ -159,6 +161,8 @@ export interface ScopingReport {
   estimated_monthly_cost_inr: string;
   eval_plan: string[];
   open_questions: string[];
+  translated_summary: string | null;
+  summary_language: LanguageCode;
   data_readiness: DataReadiness;
   critic_review: CriticReview;
   client_brief: ClientBrief | null;
@@ -168,6 +172,7 @@ export interface ScopingReport {
 export interface SessionState {
   id: string;
   initial_ask: string;
+  language: LanguageCode;
   status: "interviewing" | "completed";
   questions_asked: number;
   min_questions: number;

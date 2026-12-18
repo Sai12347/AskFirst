@@ -71,6 +71,8 @@ def run_critic_pass(
     )
     corrected = result.corrected_report.model_dump()
     corrected["data_readiness"] = draft.data_readiness.model_dump()
+    corrected["translated_summary"] = draft.translated_summary
+    corrected["summary_language"] = draft.summary_language
     return ScopingReport(
         **corrected,
         critic_review=review,

@@ -43,6 +43,9 @@ function reportToMarkdown(report: ScopingReport): string {
     `- **AI Needed:** ${report.ai_needed.decision.toUpperCase()} — ${report.ai_needed.reason}`,
     `- **Feasibility:** ${report.feasibility_score.score}/10 — ${report.feasibility_score.reason}`,
     `- **Estimated Monthly Cost (INR):** ${report.estimated_monthly_cost_inr}`,
+    ...(report.translated_summary
+      ? [``, `## Translated Summary (${report.summary_language.toUpperCase()})`, report.translated_summary]
+      : []),
     ``,
     `## Recommended First Build`,
     report.recommended_first_build,
@@ -414,6 +417,15 @@ export function ReportView({
 
       {activeTab === "overview" && (
         <>
+          {report.translated_summary && (
+            <div className="panel translated-box">
+              <span className="eyebrow">
+                TRANSLATED SUMMARY · {report.summary_language === "te" ? "తెలుగు (TELUGU)" : "हिन्दी (HINDI)"}
+              </span>
+              <p className="translated-text">{report.translated_summary}</p>
+            </div>
+          )}
+
           <div className={`critic-banner ${DECISION_CLASS[report.ai_needed.decision]}`}>
         <div className="critic-top">
           <span className="pill">AI NEEDED: {report.ai_needed.decision.toUpperCase()}</span>

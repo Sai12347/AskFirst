@@ -66,11 +66,13 @@ def execute_eval_run(
             messages.append(Message(role="interviewer", content=q, topic=topic))
             messages.append(Message(role="client", content=ans))
 
+        case_lang = case.get("language", "en")
         draft = analyze_discovery(
             llm=llm,
             initial_ask=case["vague_ask"],
             messages=messages,
             run_cost=run_cost,
+            language=case_lang,
         )
         report = run_critic_pass(
             llm=llm,

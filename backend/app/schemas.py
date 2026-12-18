@@ -5,6 +5,9 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
 
+LanguageCode = Literal["en", "hi", "te"]
+
+
 class Message(BaseModel):
     role: Literal["client", "interviewer"]
     content: str
@@ -107,6 +110,8 @@ class ScopingReportDraft(BaseModel):
     estimated_monthly_cost_inr: str = "unknown"
     eval_plan: list[str] = Field(default_factory=list)
     open_questions: list[str] = Field(default_factory=list)
+    translated_summary: Optional[str] = None
+    summary_language: LanguageCode = "en"
     data_readiness: DataReadiness = Field(
         default_factory=lambda: DataReadiness(
             score=4,
@@ -203,6 +208,7 @@ class InterviewTurn(BaseModel):
 
 class SessionCreateRequest(BaseModel):
     initial_ask: str = Field(..., min_length=5, max_length=2000)
+    language: LanguageCode = "en"
 
 
 class AnswerRequest(BaseModel):
@@ -253,6 +259,7 @@ class CostEstimateResponse(BaseModel):
 class SessionState(BaseModel):
     id: str
     initial_ask: str
+    language: LanguageCode = "en"
     status: Literal["interviewing", "completed"]
     questions_asked: int
     min_questions: int = 5

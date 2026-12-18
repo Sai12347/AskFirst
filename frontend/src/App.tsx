@@ -14,14 +14,30 @@ import {
 import { EvalsPage } from "./components/EvalsPage";
 import { PublicBriefView } from "./components/PublicBriefView";
 import { ReportView } from "./components/ReportView";
-import type { SessionState } from "./types";
+import type { LanguageCode, SessionState } from "./types";
 
-const SAMPLE_ASKS = [
-  "We want AI for customer service",
-  "We need an AI chatbot for our internal IT helpdesk",
-  "Can we use AI to read vendor invoices?",
-  "Build us an AI sales forecasting tool",
+const LANGUAGES: Array<{ code: LanguageCode; label: string; native: string }> = [
+  { code: "en", label: "English", native: "English" },
+  { code: "hi", label: "Hindi", native: "हिन्दी" },
+  { code: "te", label: "Telugu", native: "తెలుగు" },
 ];
+
+const SAMPLE_ASKS: Record<LanguageCode, string[]> = {
+  en: [
+    "We want AI for customer service",
+    "We need an AI chatbot for our internal IT helpdesk",
+    "Can we use AI to read vendor invoices?",
+    "Build us an AI sales forecasting tool",
+  ],
+  hi: [
+    "हमें WhatsApp ग्राहक सहायता के लिए AI चाहिए",
+    "हमारे कोचिंग सेंटर की फीस और टाइमटेबल के लिए AI चैटबॉट बनाना है",
+  ],
+  te: [
+    "మా క్లినిక్ అపాయింట్‌మెంట్లు మరియు ల్యాబ్ రిపోర్టుల కోసం AI కావాలి",
+    "మా హోల్‌సేల్ వ్యాపారంలో వాట్సాప్ ఆర్డర్లు చదవడానికి AI కావాలి",
+  ],
+};
 
 function formatShortTime(iso: string): string {
   try {
@@ -52,6 +68,7 @@ export default function App() {
   const [showHistory, setShowHistory] = useState(true);
 
   const [session, setSession] = useState<SessionState | null>(null);
+  const [language, setLanguage] = useState<LanguageCode>("en");
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [uploadingData, setUploadingData] = useState(false);
@@ -93,7 +110,7 @@ export default function App() {
     setLoading(true);
     setError(null);
     try {
-      const next = await createSession(trimmed);
+      const next = await createSession(trimmed, language);
       setSession(next);
       setInput("");
       await refreshHistory();
@@ -315,9 +332,23 @@ export default function App() {
               <span className="eyebrow">STEP 01 · CLIENT INTAKE</span>
               <h2>What vague AI idea is the client asking for?</h2>
               <p className="muted">
-                AskFirst interviews the client one sharp question at a time (up to 8), converts only stated facts
-                into structured JSON, and runs a skeptical critic pass before you build anything.
+                AskFirst interviews the client in English, Hindi, or Telugu—then produces an English scoping report
+                with a translated summary.
               </p>
+              <div className="lang-selector" role="group" aria-label="Interview language">
+                <span className="lang-label">Interview Language:</span>
+                {LANGUAGES.map((l) => (
+                  <button
+                    key={l.code}
+                    type="button"
+                    className={`lang-btn ${language === l.code ? "active" : ""}`}
+                    onClick={() => setLanguage(l.code)}
+                    disabled={loading}
+                  >
+                    {l.native} {l.code !== "en" ? `(${l.label})` : ""}
+                  </button>
+                ))}
+              </div>
               <form
                 className="intake-form"
                 onSubmit={(e) => {
@@ -329,7 +360,13 @@ export default function App() {
                   type="text"
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
-                  placeholder='e.g. "We want AI for customer service"'
+                  placeholder={
+                    language === "te"
+                      ? 'ఉదా: "మా క్లినిక్ అపాయింట్‌మెంట్ల కోసం AI కావాలి"'
+                      : language === "hi"
+                        ? 'उदा: "हमें WhatsApp ग्राहक सहायता के लिए AI चाहिए"'
+                        : 'e.g. "We want AI for customer service"'
+                  }
                   disabled={loading}
                 />
                 <button className="btn primary" type="submit" disabled={loading || input.trim().length < 5}>
@@ -337,7 +374,7 @@ export default function App() {
                 </button>
               </form>
               <div className="samples">
-                {SAMPLE_ASKS.map((ask) => (
+                {SAMPLE_ASKS[language].map((ask) => (
                   <button
                     key={ask}
                     className="chip"
@@ -357,7 +394,7 @@ export default function App() {
               <div className="chat-header">
                 <div>
                   <span className="eyebrow">
-                    INTERVIEW IN PROGRESS · QUESTION {session.questions_asked} OF {session.min_questions}–{session.max_questions}
+                    INTERVIEW IN PROGRESS · {session.language.toUpperCase()} · QUESTION {session.questions_asked} OF {session.min_questions}–{session.max_questions}
                   </span>
                   <h3>{session.initial_ask}</h3>
                 </div>

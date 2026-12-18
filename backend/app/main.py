@@ -103,12 +103,14 @@ def create_session(payload: SessionCreateRequest) -> SessionState:
         messages=messages,
         questions_asked=0,
         run_cost=run_cost,
+        language=payload.language,
     )
     messages.append(Message(role="interviewer", content=turn.question, topic=turn.topic))
 
     session = SessionState(
         id=uuid.uuid4().hex[:12],
         initial_ask=payload.initial_ask.strip(),
+        language=payload.language,
         status="interviewing",
         questions_asked=1,
         messages=messages,
@@ -134,6 +136,7 @@ def _finalize_report(session: SessionState, llm: LLMClient) -> SessionState:
         initial_ask=session.initial_ask,
         messages=session.messages,
         run_cost=session.run_cost,
+        language=session.language,
         data_profile=session.data_profile,
     )
     report = run_critic_pass(
@@ -237,6 +240,7 @@ def submit_answer(session_id: str, payload: AnswerRequest) -> SessionState:
         messages=session.messages,
         questions_asked=session.questions_asked,
         run_cost=session.run_cost,
+        language=session.language,
         min_questions=session.min_questions,
         max_questions=session.max_questions,
     )

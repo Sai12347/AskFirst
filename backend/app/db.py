@@ -41,6 +41,7 @@ class SessionStore:
                 CREATE TABLE IF NOT EXISTS sessions (
                     id TEXT PRIMARY KEY,
                     initial_ask TEXT NOT NULL,
+                    language TEXT NOT NULL DEFAULT 'en',
                     status TEXT NOT NULL,
                     questions_asked INTEGER NOT NULL DEFAULT 0,
                     messages_json TEXT NOT NULL,
@@ -56,6 +57,8 @@ class SessionStore:
                 """
             )
             cols = {r["name"] for r in conn.execute("PRAGMA table_info(sessions)").fetchall()}
+            if "language" not in cols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN language TEXT NOT NULL DEFAULT 'en'")
             if "data_profile_json" not in cols:
                 conn.execute("ALTER TABLE sessions ADD COLUMN data_profile_json TEXT")
             if "cost_estimate_json" not in cols:
@@ -72,10 +75,11 @@ class SessionStore:
             conn.execute(
                 """
                 INSERT INTO sessions (
-                    id, initial_ask, status, questions_asked,
+                    id, initial_ask, language, status, questions_asked,
                     messages_json, data_profile_json, cost_estimate_json, report_json, share_token, feedback_json, cost_json, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
+                    language = excluded.language,
                     status = excluded.status,
                     questions_asked = excluded.questions_asked,
                     messages_json = excluded.messages_json,
@@ -90,6 +94,7 @@ class SessionStore:
                 (
                     session.id,
                     session.initial_ask,
+                    session.language,
                     session.status,
                     session.questions_asked,
                     json.dumps([m.model_dump() for m in session.messages]),
@@ -152,6 +157,7 @@ class SessionStore:
         return SessionState(
             id=row["id"],
             initial_ask=row["initial_ask"],
+            language=row["language"] if "language" in row.keys() and row["language"] else "en",
             status=row["status"],
             questions_asked=row["questions_asked"],
             messages=messages,

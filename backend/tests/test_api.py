@@ -99,7 +99,7 @@ def test_full_interview_to_critic_report_flow(client: TestClient) -> None:
 def test_eval_harness_passes_threshold(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LLM_PROVIDER", "mock")
     results = run_all_evals(provider="mock")
-    assert len(results) == 5
+    assert len(results) == 10
     avg = sum(r["overall_score"] for r in results) / len(results)
     assert avg >= 4.0
 
@@ -293,7 +293,7 @@ def test_eval_runs_saved_to_sqlite_and_listed(client: TestClient) -> None:
     assert r1.status_code == 201
     run1 = r1.json()
     assert run1["prompt_version"] == "v1.0-baseline"
-    assert run1["case_count"] == 5
+    assert run1["case_count"] == 10
     assert run1["avg_overall"] >= 4.0
 
     r2 = client.post("/api/evals/run?prompt_version=v1.1-candidate&mock=true")
@@ -305,3 +305,35 @@ def test_eval_runs_saved_to_sqlite_and_listed(client: TestClient) -> None:
     assert len(runs) == 2
     assert runs[0]["prompt_version"] == "v1.0-baseline"
     assert runs[1]["prompt_version"] == "v1.1-candidate"
+
+
+def test_multilingual_telugu_and_hindi_interview_with_english_report(client: TestClient) -> None:
+    # Telugu interview
+    te_res = client.post(
+        "/api/sessions",
+        json={"initial_ask": "మా క్లినిక్ అపాయింట్‌మెంట్ల కోసం AI కావాలి", "language": "te"},
+    )
+    assert te_res.status_code == 201
+    te_session = te_res.json()
+    assert te_session["language"] == "te"
+    # First interviewer question should be in Telugu script
+    assert any("\u0c00" <= ch <= "\u0c7f" for ch in te_session["messages"][1]["content"])
+
+    te_gen = client.post(f"/api/sessions/{te_session['id']}/generate").json()
+    assert te_gen["report"]["summary_language"] == "te"
+    assert te_gen["report"]["translated_summary"]
+    assert any("\u0c00" <= ch <= "\u0c7f" for ch in te_gen["report"]["translated_summary"])
+
+    # Hindi interview
+    hi_res = client.post(
+        "/api/sessions",
+        json={"initial_ask": "हमें ग्राहक सहायता के लिए AI चाहिए", "language": "hi"},
+    )
+    assert hi_res.status_code == 201
+    hi_session = hi_res.json()
+    assert hi_session["language"] == "hi"
+    assert any("\u0900" <= ch <= "\u097f" for ch in hi_session["messages"][1]["content"])
+
+    hi_gen = client.post(f"/api/sessions/{hi_session['id']}/generate").json()
+    assert hi_gen["report"]["summary_language"] == "hi"
+    assert any("\u0900" <= ch <= "\u097f" for ch in hi_gen["report"]["translated_summary"])

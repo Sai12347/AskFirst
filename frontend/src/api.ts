@@ -1,4 +1,4 @@
-import type { CostEstimateResponse, EvalRunRecord, PublicBriefResponse, SessionState } from "./types";
+import type { CostEstimateResponse, EvalRunRecord, LanguageCode, PublicBriefResponse, SessionState } from "./types";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 
@@ -32,10 +32,10 @@ export function deleteSession(sessionId: string) {
   });
 }
 
-export function createSession(initialAsk: string) {
+export function createSession(initialAsk: string, language: LanguageCode = "en") {
   return request<SessionState>("/api/sessions", {
     method: "POST",
-    body: JSON.stringify({ initial_ask: initialAsk }),
+    body: JSON.stringify({ initial_ask: initialAsk, language }),
   });
 }
 
