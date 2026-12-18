@@ -9,8 +9,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.analyzer import analyze_discovery
 from app.client_brief import generate_client_brief
@@ -270,8 +272,7 @@ def generate_report_now(session_id: str) -> SessionState:
 
 
 @app.get("/api/share/{token}", response_model=PublicBriefResponse)
-@app.get("/share/{token}", response_model=PublicBriefResponse)
-def get_public_brief(token: str) -> PublicBriefResponse:
+def get_public_brief_api(token: str) -> PublicBriefResponse:
     session = get_store().get_by_share_token(token)
     if not session or not session.report or not session.report.client_brief:
         raise HTTPException(status_code=404, detail="Shared brief not found")
@@ -280,6 +281,15 @@ def get_public_brief(token: str) -> PublicBriefResponse:
         created_at=session.updated_at,
         client_brief=session.report.client_brief,
     )
+
+
+@app.get("/share/{token}")
+def get_public_brief_or_spa(token: str, request: Request):
+    accept = request.headers.get("accept", "")
+    spa_index = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist" / "index.html"
+    if "text/html" in accept and spa_index.exists():
+        return FileResponse(spa_index)
+    return get_public_brief_api(token)
 
 
 def _get_eval_cases_path() -> Path:
@@ -354,3 +364,18 @@ def trigger_eval_run(prompt_version: str | None = None, mock: bool = True) -> Ev
         prompt_version=prompt_version,
         save=True,
     )
+
+
+_FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
+if (_FRONTEND_DIST / "assets").exists():
+    app.mount("/assets", StaticFiles(directory=_FRONTEND_DIST / "assets"), name="assets")
+
+
+@app.get("/")
+@app.get("/evals")
+@app.get("/evals/")
+def serve_spa_routes():
+    index_file = _FRONTEND_DIST / "index.html"
+    if index_file.exists():
+        return FileResponse(index_file)
+    return {"name": "AskFirst API", "status": "running", "health": "/api/health"}
