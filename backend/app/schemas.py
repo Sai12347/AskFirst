@@ -147,6 +147,18 @@ class PublicBriefResponse(BaseModel):
     client_brief: ClientBrief
 
 
+class FeedbackRequest(BaseModel):
+    rating: Literal["up", "down"]
+    comment: str = Field(default="", max_length=1500)
+
+
+class ReportFeedback(BaseModel):
+    rating: Literal["up", "down"]
+    comment: str = ""
+    saved_eval_case_id: Optional[str] = None
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
 class ScopingReport(ScopingReportDraft):
     critic_review: CriticReview
     client_brief: Optional[ClientBrief] = None
@@ -221,6 +233,7 @@ class SessionState(BaseModel):
     cost_estimate: Optional[CostEstimateResponse] = None
     report: Optional[ScopingReport] = None
     share_token: Optional[str] = None
+    feedback: Optional[ReportFeedback] = None
     run_cost: RunCost
     created_at: str
     updated_at: str

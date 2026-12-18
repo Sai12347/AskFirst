@@ -1,5 +1,5 @@
 import { FormEvent, useState } from "react";
-import type { CostEstimateResponse, DataProfile, Message, ScopingReport } from "../types";
+import type { CostEstimateResponse, DataProfile, Message, ReportFeedback, ScopingReport } from "../types";
 
 interface Props {
   sessionId: string;
@@ -8,8 +8,10 @@ interface Props {
   messages: Message[];
   dataProfile: DataProfile | null;
   costEstimate: CostEstimateResponse | null;
+  feedback: ReportFeedback | null;
   uploadingData: boolean;
   estimatingCost: boolean;
+  submittingFeedback: boolean;
   onUploadData: (file: File) => void;
   onEstimateCost: (payload: {
     daily_volume: number;
@@ -18,6 +20,7 @@ interface Props {
     cheap_model: string;
     strong_model: string;
   }) => void;
+  onSubmitFeedback: (rating: "up" | "down", comment: string) => void;
   onReset: () => void;
 }
 
@@ -97,16 +100,21 @@ export function ReportView({
   messages,
   dataProfile,
   costEstimate,
+  feedback,
   uploadingData,
   estimatingCost,
+  submittingFeedback,
   onUploadData,
   onEstimateCost,
+  onSubmitFeedback,
   onReset,
 }: Props) {
   const [activeTab, setActiveTab] = useState<"overview" | "brief" | "cost">("overview");
   const [copied, setCopied] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
   const [showTranscript, setShowTranscript] = useState(false);
+  const [selectedRating, setSelectedRating] = useState<"up" | "down" | null>(feedback?.rating ?? null);
+  const [feedbackComment, setFeedbackComment] = useState(feedback?.comment ?? "");
 
   const [dailyVolume, setDailyVolume] = useState(costEstimate?.daily_volume ?? 1000);
   const [avgInputTokens, setAvgInputTokens] = useState(costEstimate?.avg_input_tokens ?? 1000);
@@ -607,6 +615,63 @@ export function ReportView({
       </div>
         </>
       )}
+
+      <div className="panel feedback-bar">
+        <div className="feedback-head">
+          <div>
+            <h3>Rate This Scoping Report</h3>
+            <p className="muted">
+              Thumbs-down automatically saves this session and note to <code>evals/cases.jsonl</code> as a regression case.
+            </p>
+          </div>
+          <div className="feedback-votes">
+            <button
+              type="button"
+              className={`btn secondary compact-btn vote-btn ${selectedRating === "up" ? "vote-up" : ""}`}
+              onClick={() => setSelectedRating("up")}
+              disabled={submittingFeedback}
+            >
+              👍 Helpful
+            </button>
+            <button
+              type="button"
+              className={`btn secondary compact-btn vote-btn ${selectedRating === "down" ? "vote-down" : ""}`}
+              onClick={() => setSelectedRating("down")}
+              disabled={submittingFeedback}
+            >
+              👎 Needs Work
+            </button>
+          </div>
+        </div>
+
+        <form
+          className="feedback-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!selectedRating) return;
+            onSubmitFeedback(selectedRating, feedbackComment);
+          }}
+        >
+          <input
+            type="text"
+            value={feedbackComment}
+            onChange={(e) => setFeedbackComment(e.target.value)}
+            placeholder="Optional comment (saved as note in evals/cases.jsonl on thumbs-down)..."
+            disabled={submittingFeedback}
+          />
+          <button className="btn primary" type="submit" disabled={!selectedRating || submittingFeedback}>
+            {submittingFeedback ? "Saving..." : "Save Feedback"}
+          </button>
+        </form>
+
+        {feedback && (
+          <p className="feedback-saved">
+            Saved {feedback.rating === "up" ? "👍" : "👎"} feedback
+            {feedback.saved_eval_case_id ? ` · Added eval case "${feedback.saved_eval_case_id}" to evals/cases.jsonl` : ""}
+            {feedback.comment ? ` · Note: "${feedback.comment}"` : ""}
+          </p>
+        )}
+      </div>
     </section>
   );
 }

@@ -85,3 +85,10 @@ export function estimateSessionCost(
 export function getPublicBrief(token: string) {
   return request<PublicBriefResponse>(`/api/share/${encodeURIComponent(token)}`);
 }
+
+export function submitFeedback(sessionId: string, rating: "up" | "down", comment: string) {
+  return request<SessionState>(`/api/sessions/${sessionId}/feedback`, {
+    method: "POST",
+    body: JSON.stringify({ rating, comment }),
+  });
+}

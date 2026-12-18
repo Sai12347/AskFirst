@@ -244,3 +244,45 @@ def test_client_brief_and_public_share_route(client: TestClient) -> None:
     # /api/share/{token} also works; unknown token returns 404
     assert client.get(f"/api/share/{token}").status_code == 200
     assert client.get("/share/nonexistent-token").status_code == 404
+
+
+def test_feedback_thumbs_down_appends_eval_case(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    temp_cases = tmp_path / "cases.jsonl"
+    monkeypatch.setenv("EVAL_CASES_PATH", str(temp_cases))
+
+    create = client.post("/api/sessions", json={"initial_ask": "We want AI for invoice approval"})
+    assert create.status_code == 201
+    session_id = create.json()["id"]
+    client.post(f"/api/sessions/{session_id}/answer", json={"answer": "Finance checks 300 invoices per week."})
+    client.post(f"/api/sessions/{session_id}/generate")
+
+    # Thumbs-up does not append to cases.jsonl
+    up = client.post(
+        f"/api/sessions/{session_id}/feedback",
+        json={"rating": "up", "comment": "Looks great"},
+    )
+    assert up.status_code == 200
+    assert up.json()["feedback"]["rating"] == "up"
+    assert up.json()["feedback"]["saved_eval_case_id"] is None
+    assert not temp_cases.exists()
+
+    # Thumbs-down appends session + note to cases.jsonl
+    down = client.post(
+        f"/sessions/{session_id}/feedback",
+        json={"rating": "down", "comment": "Missed ERP approval threshold risk"},
+    )
+    assert down.status_code == 200
+    fb = down.json()["feedback"]
+    assert fb["rating"] == "down"
+    assert fb["saved_eval_case_id"] == f"fb-{session_id}"
+    assert temp_cases.exists()
+
+    lines = [json.loads(line) for line in temp_cases.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert len(lines) == 1
+    assert lines[0]["id"] == f"fb-{session_id}"
+    assert lines[0]["note"] == "Missed ERP approval threshold risk"
+    assert lines[0]["vague_ask"] == "We want AI for invoice approval"

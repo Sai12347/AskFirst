@@ -1,0 +1,4 @@
+{
+  "min_average_score": 4.0,
+  "description": "Minimum average LLM-as-judge score (1-5) required in CI for AskFirst evals."
+}

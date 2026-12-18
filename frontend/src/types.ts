@@ -109,6 +109,13 @@ export interface PublicBriefResponse {
   client_brief: ClientBrief;
 }
 
+export interface ReportFeedback {
+  rating: "up" | "down";
+  comment: string;
+  saved_eval_case_id: string | null;
+  created_at: string;
+}
+
 export interface ScopingReport {
   problem_statement: string;
   affected_users: string;
@@ -141,6 +148,7 @@ export interface SessionState {
   cost_estimate: CostEstimateResponse | null;
   report: ScopingReport | null;
   share_token: string | null;
+  feedback: ReportFeedback | null;
   run_cost: RunCost;
   created_at: string;
   updated_at: string;

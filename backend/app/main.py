@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
 import os
 import secrets
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, HTTPException, UploadFile
@@ -21,8 +23,10 @@ from app.schemas import (
     AnswerRequest,
     CostEstimateRequest,
     CostEstimateResponse,
+    FeedbackRequest,
     Message,
     PublicBriefResponse,
+    ReportFeedback,
     RunCost,
     SessionCreateRequest,
     SessionState,
@@ -270,3 +274,58 @@ def get_public_brief(token: str) -> PublicBriefResponse:
         created_at=session.updated_at,
         client_brief=session.report.client_brief,
     )
+
+
+def _get_eval_cases_path() -> Path:
+    override = os.getenv("EVAL_CASES_PATH")
+    if override:
+        return Path(override)
+    return Path(__file__).resolve().parent.parent.parent / "evals" / "cases.jsonl"
+
+
+def _append_thumbs_down_case(session: SessionState, note: str) -> str:
+    case_id = f"fb-{session.id}"
+    client_msgs = [m.content for m in session.messages if m.role == "client"]
+    answers = client_msgs[1:] if len(client_msgs) > 1 else []
+    ai_needed_bool = (
+        session.report.ai_needed.decision != "no" if session.report else True
+    )
+    record = {
+        "id": case_id,
+        "source": "thumbs_down",
+        "vague_ask": session.initial_ask,
+        "answers": answers,
+        "note": note,
+        "gold": {
+            "real_problem": session.report.problem_statement if session.report else session.initial_ask,
+            "ai_needed": ai_needed_bool,
+            "must_mention": [],
+            "reviewer_note": note,
+        },
+    }
+    cases_path = _get_eval_cases_path()
+    cases_path.parent.mkdir(parents=True, exist_ok=True)
+    with cases_path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    return case_id
+
+
+@app.post("/api/sessions/{session_id}/feedback", response_model=SessionState)
+@app.post("/sessions/{session_id}/feedback", response_model=SessionState)
+def submit_feedback(session_id: str, payload: FeedbackRequest) -> SessionState:
+    store = get_store()
+    session = store.get(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    note = payload.comment.strip()
+    saved_case_id = None
+    if payload.rating == "down":
+        saved_case_id = _append_thumbs_down_case(session, note)
+
+    session.feedback = ReportFeedback(
+        rating=payload.rating,
+        comment=note,
+        saved_eval_case_id=saved_case_id,
+    )
+    return store.save(session)

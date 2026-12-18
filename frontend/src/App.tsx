@@ -8,6 +8,7 @@ import {
   getSession,
   listSessions,
   submitAnswer,
+  submitFeedback,
   uploadSessionData,
 } from "./api";
 import { PublicBriefView } from "./components/PublicBriefView";
@@ -51,6 +52,7 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [uploadingData, setUploadingData] = useState(false);
   const [estimatingCost, setEstimatingCost] = useState(false);
+  const [submittingFeedback, setSubmittingFeedback] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function refreshHistory() {
@@ -174,6 +176,21 @@ export default function App() {
       setError(err instanceof Error ? err.message : "Failed to calculate monthly cost");
     } finally {
       setEstimatingCost(false);
+    }
+  }
+
+  async function handleSubmitFeedback(rating: "up" | "down", comment: string) {
+    if (!session || submittingFeedback) return;
+    setSubmittingFeedback(true);
+    setError(null);
+    try {
+      const updated = await submitFeedback(session.id, rating, comment);
+      setSession(updated);
+      await refreshHistory();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save feedback");
+    } finally {
+      setSubmittingFeedback(false);
     }
   }
 
@@ -400,10 +417,13 @@ export default function App() {
               messages={session.messages}
               dataProfile={session.data_profile}
               costEstimate={session.cost_estimate}
+              feedback={session.feedback}
               uploadingData={uploadingData}
               estimatingCost={estimatingCost}
+              submittingFeedback={submittingFeedback}
               onUploadData={handleUploadData}
               onEstimateCost={handleEstimateCost}
+              onSubmitFeedback={handleSubmitFeedback}
               onReset={() => {
                 setSession(null);
                 setInput("");
