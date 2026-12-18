@@ -1,0 +1,174 @@
+from __future__ import annotations
+
+import os
+import uuid
+from datetime import datetime, timezone
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.analyzer import analyze_discovery
+from app.critic import run_critic_pass
+from app.db import SessionStore
+from app.interviewer import next_interview_turn
+from app.llm import LLMClient
+from app.schemas import AnswerRequest, Message, RunCost, SessionCreateRequest, SessionState
+
+load_dotenv()
+
+app = FastAPI(
+    title="AskFirst API",
+    version="1.1.0",
+    description="AskFirst — adaptive client discovery interviews, critic-checked scoping reports, and session history.",
+)
+
+cors_origins = [
+    o.strip()
+    for o in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
+    if o.strip()
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=cors_origins or ["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+def get_store() -> SessionStore:
+    return SessionStore()
+
+
+def get_llm() -> LLMClient:
+    return LLMClient()
+
+
+@app.get("/api/health")
+def health() -> dict:
+    llm = get_llm()
+    return {
+        "ok": True,
+        "provider": llm.provider,
+        "model": llm.model,
+        "database": get_store().db_path,
+    }
+
+
+@app.get("/api/sessions", response_model=list[SessionState])
+def list_sessions() -> list[SessionState]:
+    return get_store().list_recent(limit=50)
+
+
+@app.delete("/api/sessions/{session_id}")
+def delete_session(session_id: str) -> dict:
+    deleted = get_store().delete(session_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {"ok": True, "deleted_id": session_id}
+
+
+@app.post("/api/sessions", response_model=SessionState, status_code=201)
+def create_session(payload: SessionCreateRequest) -> SessionState:
+    store = get_store()
+    llm = get_llm()
+    now = datetime.now(timezone.utc).isoformat()
+    run_cost = RunCost()
+
+    messages = [Message(role="client", content=payload.initial_ask.strip(), topic="intake")]
+    turn = next_interview_turn(
+        llm=llm,
+        initial_ask=payload.initial_ask.strip(),
+        messages=messages,
+        questions_asked=0,
+        run_cost=run_cost,
+    )
+    messages.append(Message(role="interviewer", content=turn.question, topic=turn.topic))
+
+    session = SessionState(
+        id=uuid.uuid4().hex[:12],
+        initial_ask=payload.initial_ask.strip(),
+        status="interviewing",
+        questions_asked=1,
+        messages=messages,
+        report=None,
+        run_cost=run_cost,
+        created_at=now,
+        updated_at=now,
+    )
+    return store.save(session)
+
+
+@app.get("/api/sessions/{session_id}", response_model=SessionState)
+def get_session(session_id: str) -> SessionState:
+    session = get_store().get(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return session
+
+
+def _finalize_report(session: SessionState, llm: LLMClient) -> SessionState:
+    draft = analyze_discovery(
+        llm=llm,
+        initial_ask=session.initial_ask,
+        messages=session.messages,
+        run_cost=session.run_cost,
+    )
+    report = run_critic_pass(
+        llm=llm,
+        initial_ask=session.initial_ask,
+        messages=session.messages,
+        draft=draft,
+        run_cost=session.run_cost,
+    )
+    session.report = report
+    session.status = "completed"
+    return session
+
+
+@app.post("/api/sessions/{session_id}/answer", response_model=SessionState)
+def submit_answer(session_id: str, payload: AnswerRequest) -> SessionState:
+    store = get_store()
+    session = store.get(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if session.status == "completed":
+        return session
+
+    llm = get_llm()
+    session.messages.append(Message(role="client", content=payload.answer.strip()))
+
+    turn = next_interview_turn(
+        llm=llm,
+        initial_ask=session.initial_ask,
+        messages=session.messages,
+        questions_asked=session.questions_asked,
+        run_cost=session.run_cost,
+        min_questions=session.min_questions,
+        max_questions=session.max_questions,
+    )
+
+    if turn.done:
+        session.messages.append(Message(role="interviewer", content=turn.question, topic="complete"))
+        _finalize_report(session, llm)
+    else:
+        session.messages.append(Message(role="interviewer", content=turn.question, topic=turn.topic))
+        session.questions_asked += 1
+
+    return store.save(session)
+
+
+@app.post("/api/sessions/{session_id}/generate", response_model=SessionState)
+def generate_report_now(session_id: str) -> SessionState:
+    store = get_store()
+    session = store.get(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if session.status == "completed" and session.report is not None:
+        return session
+
+    llm = get_llm()
+    _finalize_report(session, llm)
+    return store.save(session)

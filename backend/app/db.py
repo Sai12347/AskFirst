@@ -1,0 +1,113 @@
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional
+
+from app.schemas import Message, RunCost, ScopingReport, SessionState
+
+
+def get_db_path() -> str:
+    return os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parent.parent / "discovery.db"))
+
+
+class SessionStore:
+    def __init__(self, db_path: Optional[str] = None) -> None:
+        self.db_path = db_path or get_db_path()
+        self._init_db()
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.db_path)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def _init_db(self) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS sessions (
+                    id TEXT PRIMARY KEY,
+                    initial_ask TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    questions_asked INTEGER NOT NULL DEFAULT 0,
+                    messages_json TEXT NOT NULL,
+                    report_json TEXT,
+                    cost_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.commit()
+
+    def save(self, session: SessionState) -> SessionState:
+        session.updated_at = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO sessions (
+                    id, initial_ask, status, questions_asked,
+                    messages_json, report_json, cost_json, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    status = excluded.status,
+                    questions_asked = excluded.questions_asked,
+                    messages_json = excluded.messages_json,
+                    report_json = excluded.report_json,
+                    cost_json = excluded.cost_json,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    session.id,
+                    session.initial_ask,
+                    session.status,
+                    session.questions_asked,
+                    json.dumps([m.model_dump() for m in session.messages]),
+                    session.report.model_dump_json() if session.report else None,
+                    session.run_cost.model_dump_json(),
+                    session.created_at,
+                    session.updated_at,
+                ),
+            )
+            conn.commit()
+        return session
+
+    def get(self, session_id: str) -> Optional[SessionState]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        if not row:
+            return None
+        return self._row_to_session(row)
+
+    def list_recent(self, limit: int = 50) -> list[SessionState]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM sessions ORDER BY updated_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [self._row_to_session(r) for r in rows]
+
+    def delete(self, session_id: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+            conn.commit()
+            return cur.rowcount > 0
+
+    @staticmethod
+    def _row_to_session(row: sqlite3.Row) -> SessionState:
+        messages = [Message(**m) for m in json.loads(row["messages_json"])]
+        report = ScopingReport.model_validate_json(row["report_json"]) if row["report_json"] else None
+        run_cost = RunCost.model_validate_json(row["cost_json"])
+        return SessionState(
+            id=row["id"],
+            initial_ask=row["initial_ask"],
+            status=row["status"],
+            questions_asked=row["questions_asked"],
+            messages=messages,
+            report=report,
+            run_cost=run_cost,
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+        )

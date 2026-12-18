@@ -1,0 +1,53 @@
+import type { SessionState } from "./types";
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
+    ...init,
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(text || `Request failed (${res.status})`);
+  }
+  return res.json() as Promise<T>;
+}
+
+export function getHealth() {
+  return request<{ ok: boolean; provider: string; model: string }>("/api/health");
+}
+
+export function listSessions() {
+  return request<SessionState[]>("/api/sessions");
+}
+
+export function getSession(sessionId: string) {
+  return request<SessionState>(`/api/sessions/${sessionId}`);
+}
+
+export function deleteSession(sessionId: string) {
+  return request<{ ok: boolean; deleted_id: string }>(`/api/sessions/${sessionId}`, {
+    method: "DELETE",
+  });
+}
+
+export function createSession(initialAsk: string) {
+  return request<SessionState>("/api/sessions", {
+    method: "POST",
+    body: JSON.stringify({ initial_ask: initialAsk }),
+  });
+}
+
+export function submitAnswer(sessionId: string, answer: string) {
+  return request<SessionState>(`/api/sessions/${sessionId}/answer`, {
+    method: "POST",
+    body: JSON.stringify({ answer }),
+  });
+}
+
+export function generateReportNow(sessionId: string) {
+  return request<SessionState>(`/api/sessions/${sessionId}/generate`, {
+    method: "POST",
+  });
+}
